@@ -1,0 +1,137 @@
+package com.goreecloud.spaces
+
+import android.os.Bundle
+import android.content.Intent
+import android.app.Activity
+import android.net.Uri
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class MainActivity : ComponentActivity() {
+    private val engine by lazy { ProfileEngine(this) }
+    private var state by mutableStateOf<ProfileState?>(null)
+    private var notice by mutableStateOf("")
+    private val provision = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        notice = if (it.resultCode == Activity.RESULT_OK) "Android returned success. Refresh and open the work instance to verify ownership."
+        else "Provisioning canceled or not completed. Check Android settings for any partially created profile."
+        refresh()
+    }
+    private val apkPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                check(Guard.canImportApk(role(), packageManager.canRequestPackageInstalls(), uri.scheme))
+                val request = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val candidates = packageManager.queryIntentActivities(request, PackageManager.MATCH_DEFAULT_ONLY)
+                    .filter { it.activityInfo.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0 }
+                    .distinctBy { it.activityInfo.packageName }
+                check(candidates.size == 1)
+                val installer = candidates.single().activityInfo
+                request.setClassName(installer.packageName, installer.name)
+                startActivity(request)
+                notice = "APK handed to Android installer. Review its confirmation; installation is not yet verified."
+            } catch (_: RuntimeException) { notice = "No authorized system installer available, or APK access denied." }
+        }
+    }
+    private fun refresh() {
+        state = try { engine.snapshot() } catch (_: RuntimeException) { notice = "Android could not report the current profile state."; null }
+    }
+    override fun onResume() { super.onResume(); refresh() }
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme(colorScheme = if (androidx.compose.foundation.isSystemInDarkTheme()) darkColorScheme(primary=Color(0xFFBDB4FF)) else lightColorScheme(primary=Color(0xFF4F46B5))) {
+                val scope = rememberCoroutineScope()
+                var confirm by remember { mutableStateOf(false) }
+                var pkg by remember { mutableStateOf("") }
+                var target by remember { mutableStateOf<AppEntry?>(null) }
+                var busy by remember { mutableStateOf(false) }
+                var search by remember { mutableStateOf("") }
+                var showHelp by remember { mutableStateOf(false) }
+                fun runAction(action: () -> Boolean) {
+                    busy = true
+                    scope.launch {
+                        notice = withContext(Dispatchers.IO) {
+                            try { if (action()) "Android confirmed the requested operation." else "Operation not confirmed by Android." }
+                            catch (_: RuntimeException) { "Operation denied or unavailable on this device." }
+                        }
+                        refresh(); busy = false
+                    }
+                }
+                Surface(Modifier.fillMaxSize()) {
+                    val current = state
+                    Column(Modifier.fillMaxSize().padding(WindowInsets.safeDrawing.asPaddingValues()).padding(20.dp), verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                        Text("Spaces", style=MaterialTheme.typography.headlineLarge)
+                        Text("One device. Many spaces.", style=MaterialTheme.typography.bodyMedium)
+                        Text(when(current?.role) {
+                            SpaceRole.OWNED_WORK -> "Work profile · Spaces is the profile owner"
+                            SpaceRole.OTHER_WORK -> "Work profile · managed by another administrator"
+                            SpaceRole.PERSONAL -> "Personal environment"
+                            null -> "Profile status unavailable"
+                        }, style=MaterialTheme.typography.titleMedium)
+                        if (notice.isNotEmpty()) Text(notice, color=MaterialTheme.colorScheme.primary)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick={refresh()}, enabled=!busy) { Text("Refresh") }
+                            TextButton(onClick={showHelp=true}) { Text("Support") }
+                        }
+                        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if (current?.role == SpaceRole.PERSONAL) {
+                            Text("Create a separate Android work profile for independent app data. Android controls availability and consent.")
+                            Button(onClick={confirm=true}, enabled=current.provision && !busy) { Text("Set up work profile") }
+                            if (!current.provision) Text("Setup unavailable: Android policy or another visible profile prevents safe provisioning.")
+                            if (current.canOpenOther) OutlinedButton(onClick={try { engine.openOther() } catch (_: RuntimeException) { notice="Work instance cannot be opened. Use the system app drawer." }}) { Text("Open other Spaces instance") }
+                        } else if (current?.role == SpaceRole.OWNED_WORK) {
+                            Text("Install an APK you trust into this work profile. Android verifies and confirms installation; app data is not copied.")
+                            Button(onClick={
+                                try {
+                                    check(role()==SpaceRole.OWNED_WORK)
+                                    if (packageManager.canRequestPackageInstalls()) apkPicker.launch("application/vnd.android.package-archive")
+                                    else {
+                                        startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:"+packageName)))
+                                        notice="Android controls this permission. Return and choose an APK if you decide to allow it."
+                                    }
+                                } catch (_: RuntimeException) { notice="APK installation is unavailable on this device." }
+                            }, enabled=!busy) { Text("Choose APK") }
+                            if(current.affiliatedInstall) {
+                            Text("Install an existing package in this affiliated profile.")
+                            OutlinedTextField(value=pkg,onValueChange={pkg=it},label={Text("Package name")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                            Button(onClick={val name=pkg.trim(); runAction { engine.installExisting(name) }}, enabled=!busy && Guard.validPackage(pkg.trim())) { Text("Install existing package") }
+                            }
+                            OutlinedTextField(value=search,onValueChange={search=it},label={Text("Search managed apps")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                            Text("Non-system launchable apps · ${current.apps.size}",style=MaterialTheme.typography.titleSmall)
+                            LazyColumn(Modifier.weight(1f)) {
+                                items(current.apps.filter { it.label.contains(search,true) || it.pkg.contains(search,true) },key={it.pkg}) { app ->
+                                    Row(Modifier.fillMaxWidth().padding(vertical=8.dp),horizontalArrangement=Arrangement.SpaceBetween) {
+                                        Column(Modifier.weight(1f)) { Text(app.label); Text(if(app.suspended) "Suspended" else "Available",style=MaterialTheme.typography.bodySmall); Text(app.pkg,style=MaterialTheme.typography.bodySmall) }
+                                        TextButton(onClick={target=app}, enabled=!busy) { Text(if(app.suspended) "Thaw" else "Freeze") }
+                                    }
+                                    HorizontalDivider()
+                                }
+                            }
+                        } else Text("No administrative actions are available here.")
+                    }
+                }
+                if (confirm) AlertDialog(onDismissRequest={confirm=false}, title={Text("Create a work profile?")}, text={Text("Spaces will become administrator of a new work profile only. Android will ask for consent. Removing a profile can erase its app data; this app does not remove existing profiles.")}, confirmButton={TextButton(onClick={confirm=false; try { val request=engine.provisionIntent(); if(request!=null) provision.launch(request) else notice="Provisioning is no longer available." } catch (_: RuntimeException) { notice="Android could not start provisioning." }}) { Text("Continue in Android") }}, dismissButton={TextButton(onClick={confirm=false}){Text("Cancel")}})
+                target?.let { app -> AlertDialog(onDismissRequest={target=null},title={Text(if(app.suspended) "Thaw ${app.label}?" else "Freeze ${app.label}?")},text={Text(if(app.suspended) "Allow the app to run again." else "Suspension can interrupt notifications and background work. App data is retained by Android.")},confirmButton={TextButton(onClick={target=null;runAction { engine.suspend(app.pkg,!app.suspended) }}){Text("Confirm")}},dismissButton={TextButton(onClick={target=null}){Text("Cancel")}}) }
+                if(showHelp) AlertDialog(onDismissRequest={showHelp=false},title={Text("Support & About")},text={Column(Modifier.verticalScroll(rememberScrollState())) { Text("Spaces 0.1.0-dev.1 · build 1\nDevelopment preview. No cloud, analytics or remote control. Work profile support varies by device. If setup fails, check Android settings; do not remove an existing profile to force setup.\nApache-2.0 · Source and issue reporting: github.com/GoreeCloud/spaces") }},confirmButton={TextButton(onClick={showHelp=false}){Text("Close")}})
+            }
+        }
+    }
+}
