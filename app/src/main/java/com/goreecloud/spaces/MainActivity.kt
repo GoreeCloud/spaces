@@ -1,6 +1,7 @@
 package com.goreecloud.spaces
 
 import android.os.Bundle
+import androidx.lifecycle.lifecycleScope
 import android.content.Intent
 import android.app.Activity
 import android.net.Uri
@@ -50,6 +51,29 @@ class MainActivity : ComponentActivity() {
             } catch (_: RuntimeException) { notice = "No authorized system installer available, or APK access denied." }
         }
     }
+    private val exporter by lazy { ApkExport(this) }
+    private var exportSelection: ExportApp? = null
+    private var exportCatalog by mutableStateOf<List<ExportApp>>(emptyList())
+    private var showExport by mutableStateOf(false)
+    private var exporting by mutableStateOf(false)
+    private val saveApk = registerForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.android.package-archive")) { uri ->
+        val chosen = exportSelection
+        exportSelection = null
+        if (uri != null && chosen != null) {
+            exporting = true
+            lifecycleScope.launch {
+                notice = withContext(Dispatchers.IO) {
+                    try {
+                        val receipt = exporter.export(chosen, uri)
+                        "Exported ${receipt.bytes} bytes. SHA-256: ${receipt.sha256}. Transfer through Android's permitted file sharing, then choose APK in work Spaces."
+                    } catch (_: Exception) {
+                        "Export not verified. Discard the selected output if it was created or partially written."
+                    }
+                }
+                exporting = false
+            }
+        } else if (uri != null) notice = "Export selection expired. Discard the empty output and choose again."
+    }
     private fun refresh() {
         state = try { engine.snapshot() } catch (_: RuntimeException) { notice = "Android could not report the current profile state."; null }
     }
@@ -96,6 +120,14 @@ class MainActivity : ComponentActivity() {
                             Text("Create a separate Android work profile for independent app data. Android controls availability and consent.")
                             Button(onClick={confirm=true}, enabled=current.provision && !busy) { Text("Set up work profile") }
                             if (!current.provision) Text("Setup unavailable: Android policy or another visible profile prevents safe provisioning.")
+                            OutlinedButton(onClick={
+                                exporting=true
+                                scope.launch {
+                                    exportCatalog=withContext(Dispatchers.IO) { try { exporter.catalog() } catch (_: Exception) { emptyList() } }
+                                    exporting=false; showExport=true
+                                }
+                            }, enabled=!exporting && !busy) { Text("Export an app APK") }
+                            if (exporting) LinearProgressIndicator(Modifier.fillMaxWidth())
                             if (current.canOpenOther) OutlinedButton(onClick={try { engine.openOther() } catch (_: RuntimeException) { notice="Work instance cannot be opened. Use the system app drawer." }}) { Text("Open other Spaces instance") }
                         } else if (current?.role == SpaceRole.OWNED_WORK) {
                             Text("Install an APK you trust into this work profile. Android verifies and confirms installation; app data is not copied.")
@@ -128,6 +160,19 @@ class MainActivity : ComponentActivity() {
                         } else Text("No administrative actions are available here.")
                     }
                 }
+                if (showExport) AlertDialog(onDismissRequest={showExport=false},title={Text("Export installed app APK")},text={
+                    Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState())) {
+                        Text("Select a non-system, single-APK app. Only its original APK is copied, not its data or accounts. Split apps are excluded. Your selected file destination may be shared or cloud-backed; use a trusted local destination.")
+                        if(exportCatalog.isEmpty()) Text("No eligible readable single-APK apps found.")
+                        exportCatalog.forEach { app ->
+                            TextButton(onClick={
+                                exportSelection=app;showExport=false
+                                try { saveApk.launch("${app.pkg}-${app.version}.apk") }
+                                catch (_: RuntimeException) { exportSelection=null;notice="Android file picker unavailable." }
+                            }) { Column { Text(app.label);Text("${app.pkg} · ${app.bytes} bytes",style=MaterialTheme.typography.bodySmall) } }
+                        }
+                    }
+                },confirmButton={TextButton(onClick={showExport=false}){Text("Close")}})
                 if (confirm) AlertDialog(onDismissRequest={confirm=false}, title={Text("Create a work profile?")}, text={Text("Spaces will become administrator of a new work profile only. Android will ask for consent. Removing a profile can erase its app data; this app does not remove existing profiles.")}, confirmButton={TextButton(onClick={confirm=false; try { val request=engine.provisionIntent(); if(request!=null) provision.launch(request) else notice="Provisioning is no longer available." } catch (_: RuntimeException) { notice="Android could not start provisioning." }}) { Text("Continue in Android") }}, dismissButton={TextButton(onClick={confirm=false}){Text("Cancel")}})
                 target?.let { app -> AlertDialog(onDismissRequest={target=null},title={Text(if(app.suspended) "Thaw ${app.label}?" else "Freeze ${app.label}?")},text={Text(if(app.suspended) "Allow the app to run again." else "Suspension can interrupt notifications and background work. App data is retained by Android.")},confirmButton={TextButton(onClick={target=null;runAction { engine.suspend(app.pkg,!app.suspended) }}){Text("Confirm")}},dismissButton={TextButton(onClick={target=null}){Text("Cancel")}}) }
                 if(showHelp) AlertDialog(onDismissRequest={showHelp=false},title={Text("Support & About")},text={Column(Modifier.verticalScroll(rememberScrollState())) { Text("Spaces 0.1.0-dev.1 · build 1\nDevelopment preview. No cloud, analytics or remote control. Work profile support varies by device. If setup fails, check Android settings; do not remove an existing profile to force setup.\nApache-2.0 · Source and issue reporting: github.com/GoreeCloud/spaces") }},confirmButton={TextButton(onClick={showHelp=false}){Text("Close")}})

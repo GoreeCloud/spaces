@@ -1,0 +1,73 @@
+package com.goreecloud.spaces
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.net.Uri
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.MessageDigest
+
+internal data class ExportApp(val pkg: String, val label: String, val version: Long, val bytes: Long)
+internal data class ExportReceipt(val bytes: Long, val sha256: String)
+
+internal object BoundedApkCopy {
+    const val MAX_BYTES = 512L * 1024 * 1024
+    fun copy(input: InputStream, output: OutputStream, expected: Long): ExportReceipt {
+        require(expected in 1..MAX_BYTES)
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        var count = 0L
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            check(n > 0 && count + n <= expected) { "Source size changed" }
+            output.write(buffer, 0, n)
+            digest.update(buffer, 0, n)
+            count += n
+        }
+        check(count == expected) { "Incomplete source" }
+        output.flush()
+        return ExportReceipt(count, digest.digest().joinToString("") { "%02x".format(it) })
+    }
+}
+
+internal class ApkExport(private val context: Context) {
+    private val pm = context.packageManager
+    private fun eligible(): List<ApplicationInfo> {
+        if (context.role() != SpaceRole.PERSONAL) return emptyList()
+        return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            .map { it.activityInfo.applicationInfo }.distinctBy { it.packageName }
+            .filter { Guard.canExport(context.role(), context.packageName, it.packageName,
+                it.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0,
+                !it.splitSourceDirs.isNullOrEmpty()) }
+    }
+    private fun inspect(info: ApplicationInfo): ExportApp? {
+        val file = File(info.sourceDir)
+        val size = file.length()
+        if (!file.isFile || !file.canRead() || size !in 1..BoundedApkCopy.MAX_BYTES) return null
+        return ExportApp(info.packageName, info.loadLabel(pm).toString(),
+            pm.getPackageInfo(info.packageName, 0).longVersionCode, size)
+    }
+    fun catalog(): List<ExportApp> = eligible().mapNotNull { info ->
+        try { inspect(info) } catch (_: Exception) { null }
+    }.sortedBy { it.label.lowercase() }
+    fun export(selection: ExportApp, destination: Uri): ExportReceipt {
+        check(context.role() == SpaceRole.PERSONAL && destination.scheme == "content")
+        val info = eligible().single { it.packageName == selection.pkg }
+        check(inspect(info) == selection) { "App changed; choose it again" }
+        val source = File(info.sourceDir)
+        val before = source.lastModified()
+        val receipt = source.inputStream().use { input ->
+            context.contentResolver.openOutputStream(destination, "wt")?.use { output ->
+                BoundedApkCopy.copy(input, output, selection.bytes)
+            } ?: error("Destination unavailable")
+        }
+        check(source.lastModified() == before && source.length() == selection.bytes &&
+            eligible().singleOrNull { it.packageName == selection.pkg }?.let { inspect(it) } == selection) {
+            "App changed during export; discard the destination"
+        }
+        return receipt
+    }
+}

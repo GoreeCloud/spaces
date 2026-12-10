@@ -15,5 +15,7 @@ internal object Guard {
         role == SpaceRole.OWNED_WORK && affiliated && target != ownPackage && validPackage(target)
     fun canImportApk(role: SpaceRole, allowed: Boolean, scheme: String?) =
         role == SpaceRole.OWNED_WORK && allowed && scheme == "content"
+    fun canExport(role: SpaceRole, own: String, target: String, system: Boolean, split: Boolean) =
+        role == SpaceRole.PERSONAL && target != own && !system && !split && validPackage(target)
     fun validPackage(value: String) = value.length in 3..255 && Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+").matches(value)
 }
