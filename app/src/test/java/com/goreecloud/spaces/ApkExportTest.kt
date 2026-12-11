@@ -14,6 +14,16 @@ class ApkExportTest {
         assertEquals(3L, result.bytes)
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", result.sha256)
     }
+    @Test fun destinationReadbackRejectsChangedBytesAndSize() {
+        val data = "abc".toByteArray()
+        val receipt = BoundedApkCopy.copy(ByteArrayInputStream(data), ByteArrayOutputStream(), 3)
+        BoundedApkCopy.verify(ByteArrayInputStream(data), receipt)
+        for (changed in listOf("abd", "ab", "abcd")) {
+            assertThrows(IllegalStateException::class.java) {
+                BoundedApkCopy.verify(ByteArrayInputStream(changed.toByteArray()), receipt)
+            }
+        }
+    }
     @Test fun rejectsShortAndOverlongInputs() {
         for (expected in listOf(2L, 4L)) {
             assertThrows(IllegalStateException::class.java) {

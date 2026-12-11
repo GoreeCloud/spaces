@@ -31,6 +31,13 @@ internal object BoundedApkCopy {
         output.flush()
         return ExportReceipt(count, digest.digest().joinToString("") { "%02x".format(it) })
     }
+    fun verify(input: InputStream, receipt: ExportReceipt) {
+        val sink = object : OutputStream() {
+            override fun write(b: Int) {}
+            override fun write(b: ByteArray, off: Int, len: Int) {}
+        }
+        check(copy(input, sink, receipt.bytes) == receipt) { "Destination digest differs" }
+    }
 }
 
 internal class ApkExport(private val context: Context) {
@@ -68,6 +75,9 @@ internal class ApkExport(private val context: Context) {
             eligible().singleOrNull { it.packageName == selection.pkg }?.let { inspect(it) } == selection) {
             "App changed during export; discard the destination"
         }
+        context.contentResolver.openInputStream(destination)?.use {
+            BoundedApkCopy.verify(it, receipt)
+        } ?: error("Destination cannot be read back")
         return receipt
     }
 }

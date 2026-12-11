@@ -9,9 +9,34 @@ SERIAL = "emulator-5554"
 PKG = "com.goreecloud.spaces"
 ADMIN = PKG + "/.SpacesAdmin"
 ACTIVITY = PKG + "/.MainActivity"
+FIXTURE = PKG + ".qa"
+COUNTER = FIXTURE + "/.CounterActivity"
 
 def adb(*args):
     return subprocess.check_output(["adb", "-s", SERIAL, *args], text=True, timeout=45).strip()
+
+def dump_nodes():
+    adb("shell", "uiautomator", "dump", "/sdcard/spaces-qa.xml")
+    return list(ET.fromstring(adb("shell", "cat", "/sdcard/spaces-qa.xml")).iter("node"))
+
+def click_text(expected, timeout=40):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        try:
+            matches = [n for n in dump_nodes() if n.get("text", "").casefold() == expected.casefold()]
+            if len(matches) == 1:
+                points = [int(x) for x in re.findall(r"\d+", matches[0].get("bounds", ""))]
+                if len(points) == 4 and points[0] < points[2] and points[1] < points[3]:
+                    adb("shell", "input", "tap", str((points[0]+points[2])//2), str((points[1]+points[3])//2))
+                    return
+        except (subprocess.SubprocessError, ET.ParseError):
+            pass
+        time.sleep(2)
+    raise AssertionError("Unique clickable text not observed: " + expected)
+
+def start(user, activity):
+    adb("shell", "am", "force-stop", "--user", user, activity.split("/")[0])
+    adb("shell", "am", "start", "-W", "--user", user, "-n", activity)
 
 def wait_text(expected, timeout=70):
     end = time.monotonic() + timeout
@@ -41,6 +66,11 @@ def main():
     wait_text("Personal environment")
     wait_text("Set up work profile")
     wait_text("Export an app APK")
+    adb("install", "qa-fixture/build/outputs/apk/debug/qa-fixture-debug.apk")
+    start("0", COUNTER)
+    wait_text("QA counter: 0")
+    click_text("Increment")
+    wait_text("QA counter: 1")
     # Shell-created fixture tests profile-owner boundaries, not consent-based provisioning.
     result = adb("shell", "pm", "create-user", "--profileOf", "0", "--managed", "SpacesQA")
     match = re.fullmatch(r"Success: created user id (\d+)", result)
@@ -57,7 +87,32 @@ def main():
     adb("shell", "am", "start", "-W", "--user", user, "-n", ACTIVITY)
     wait_text("Spaces is the profile owner")
     wait_text("Choose APK")
-    print("Hosted profile-owner fixture smoke passed; actual provisioning and APK transfer not tested.", flush=True)
+    adb("shell", "cmd", "package", "install-existing", "--user", user, FIXTURE)
+    start(user, COUNTER)
+    wait_text("QA counter: 0")
+    click_text("Increment")
+    wait_text("QA counter: 1")
+    click_text("Increment")
+    wait_text("QA counter: 2")
+    start(user, ACTIVITY)
+    wait_text("Spaces QA Fixture")
+    click_text("Freeze")
+    wait_text("Freeze Spaces QA Fixture?")
+    click_text("Confirm")
+    wait_text("Suspended")
+    wait_text("Android confirmed the requested operation.")
+    start("0", COUNTER)
+    wait_text("QA counter: 1")
+    start(user, ACTIVITY)
+    wait_text("Suspended")
+    click_text("Thaw")
+    wait_text("Thaw Spaces QA Fixture?")
+    click_text("Confirm")
+    wait_text("Android confirmed the requested operation.")
+    wait_text("Available")
+    start(user, COUNTER)
+    wait_text("QA counter: 2")
+    print("Verified separate counters and owned-work freeze/thaw with data retained; actual provisioning and APK transfer not tested.", flush=True)
 
 if __name__ == "__main__":
     main()

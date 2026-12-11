@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
                 notice = withContext(Dispatchers.IO) {
                     try {
                         val receipt = exporter.export(chosen, uri)
-                        "Exported ${receipt.bytes} bytes. SHA-256: ${receipt.sha256}. Transfer through Android's permitted file sharing, then choose APK in work Spaces."
+                        "Exported and read back ${receipt.bytes} bytes. SHA-256: ${receipt.sha256}. Transfer through Android's permitted file sharing, then choose APK in work Spaces."
                     } catch (_: Exception) {
                         "Export not verified. Discard the selected output if it was created or partially written."
                     }

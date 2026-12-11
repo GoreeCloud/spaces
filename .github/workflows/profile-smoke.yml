@@ -22,8 +22,8 @@ jobs:
           packages: platform-tools
       - run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "emulator" "system-images;android-36;default;x86_64"
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpulse0
-      - run: ./gradlew --no-daemon :app:assembleDebug
-      - name: Boot fresh disposable emulator and test role boundaries
+      - run: ./gradlew --no-daemon :app:assembleDebug :qa-fixture:assembleDebug
+      - name: Boot fresh disposable emulator and test role boundaries and data isolation
         shell: bash
         env:
           SPACES_DISPOSABLE_QA: 'yes'
