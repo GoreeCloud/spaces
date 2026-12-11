@@ -1,0 +1,90 @@
+package com.goreecloud.spaces
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.os.SystemClock
+import androidx.core.content.FileProvider
+import java.io.File
+
+/** Test-only runner. The fixture APK is bundled in the instrumentation APK, never the shipping app. */
+class ImportQaRunner : Instrumentation() {
+    private val fixturePackage = "com.goreecloud.spaces.qa"
+    override fun onCreate(arguments: Bundle?) {
+        super.onCreate(arguments)
+        check(arguments?.getString("disposable") == "yes" &&
+            android.os.Build.FINGERPRINT.contains("generic", ignoreCase = true)) {
+            "Disposable emulator opt-in required"
+        }
+        start()
+    }
+    override fun onStart() {
+        val result = Bundle()
+        try {
+            exercise()
+            result.putString("stream", "\nSPACES_IMPORT_QA_PASS\n")
+            finish(Activity.RESULT_OK, result)
+        } catch (e: Throwable) {
+            result.putString("stream", "\nSPACES_IMPORT_QA_FAIL: " + e.javaClass.simpleName + ": " + e.message + "\n")
+            finish(Activity.RESULT_CANCELED, result)
+        }
+    }
+    private fun exercise() {
+        val target = targetContext
+        check(target.role() == SpaceRole.OWNED_WORK) { "Owned QA work profile required" }
+        check(target.packageManager.canRequestPackageInstalls()) { "QA install permission unavailable" }
+        val dir = File(target.cacheDir, "reviewed-apks")
+        check(dir.isDirectory || dir.mkdirs())
+        val source = File.createTempFile("spaces-qa-source-", ".apk", dir)
+        val importer = ApkImport(target)
+        var review: ImportReview? = null
+        try {
+            context.assets.open("qa-fixture.apk").use { input ->
+                source.outputStream().use { output -> input.copyTo(output) }
+            }
+            val uri = FileProvider.getUriForFile(target, target.packageName + ".reviewed", source)
+            val item = importer.prepare(uri)
+            review = item
+            check(item.pkg == fixturePackage && item.version == 1L && item.signers.isNotEmpty())
+            check(item.file != source && item.receipt.bytes == source.length())
+            check(item.file.isFile)
+            expectRejected { importer.reviewedUri(item, "0".repeat(64)) }
+            val reviewed = importer.reviewedUri(item, item.receipt.sha256)
+            check(reviewed != uri && reviewed.scheme == "content")
+            target.contentResolver.openInputStream(reviewed)!!.use { BoundedApkCopy.verify(it, item.receipt) }
+            // A changed staged file must fail even with the original valid receipt.
+            item.file.appendBytes(byteArrayOf(1))
+            expectRejected { importer.reviewedUri(item, item.receipt.sha256) }
+            importer.discard(item)
+            check(!item.file.exists())
+            review = null
+            // Re-stage untouched bytes and verify a production installer intent can resolve.
+            val fresh = importer.prepare(uri)
+            review = fresh
+            val intent = importer.installerIntent(fresh, fresh.receipt.sha256)
+            check(intent.component != null &&
+                intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0 &&
+                intent.flags and (Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION) == 0)
+            check(intent.data != uri)
+            // No UI consent is automated here: resolution/URI integrity only.
+            importer.discard(fresh)
+            check(!fresh.file.exists())
+            review = null
+            // Negative: a malformed source must be rejected without leaving a staging file.
+            val before = dir.list()?.toSet().orEmpty()
+            source.writeText("not an APK")
+            expectRejected { importer.prepare(uri) }
+            check(dir.list()?.toSet().orEmpty() == before)
+        } finally {
+            review?.let { importer.discard(it) }
+            source.delete()
+        }
+    }
+    private fun expectRejected(action: () -> Unit) {
+        var rejected = false
+        try { action() } catch (_: Exception) { rejected = true }
+        check(rejected) { "Expected rejection" }
+    }
+}

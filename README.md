@@ -10,3 +10,5 @@ Build: JDK 21, Android SDK 36, Gradle 9.4.1, `./gradlew :app:testDebugUnitTest :
 APK export now checks destination readback against the source SHA-256 receipt; a failed readback must be treated as an unverified output. The disposable hosted QA fixture tests independent per-profile counters and actual freeze/thaw via the Spaces UI. This fixture is not shipped with the app, and shell-created QA profiles do not validate production provisioning consent.
 
 Work-side APK import now stages a bounded private copy, displays package/version/digest and reported signer fingerprints, optionally compares an expected SHA-256, and grants only the reviewed URI to the system installer. Android remains the installation authority. No silent install, split APK import or independently established signer trust.
+
+Disposable hosted instrumentation tests exercise the actual work-side staging, package metadata, readback, digest mismatch, tampering, malformed APK cleanup and system-installer intent resolution. The test APK embeds only the synthetic fixture and is not shipped. This does not automate or verify actual Android installation consent.

@@ -5,8 +5,6 @@ import androidx.lifecycle.lifecycleScope
 import android.content.Intent
 import android.app.Activity
 import android.net.Uri
-import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -65,16 +63,7 @@ class MainActivity : ComponentActivity() {
         importBusy = true
         lifecycleScope.launch {
             try {
-                val uri = withContext(Dispatchers.IO) { importer.reviewedUri(review, expected) }
-                val request = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                val candidates = packageManager.queryIntentActivities(request, PackageManager.MATCH_DEFAULT_ONLY)
-                    .filter { it.activityInfo.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0 }
-                    .distinctBy { it.activityInfo.packageName }
-                check(candidates.size == 1)
-                val installer = candidates.single().activityInfo
-                request.setClassName(installer.packageName, installer.name)
-                request.putExtra(Intent.EXTRA_RETURN_RESULT, true)
+                val request = withContext(Dispatchers.IO) { importer.installerIntent(review, expected) }
                 handedOff = review
                 importReview = null
                 installerResult.launch(request)

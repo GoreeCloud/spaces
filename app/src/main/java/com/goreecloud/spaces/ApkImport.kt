@@ -1,6 +1,8 @@
 package com.goreecloud.spaces
 
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.core.content.FileProvider
@@ -88,5 +90,17 @@ internal class ApkImport(private val context: Context) {
         check(ImportIntegrity.acceptsDigest(expected, review.receipt.sha256))
         review.file.inputStream().use { BoundedApkCopy.verify(it, review.receipt) }
         return FileProvider.getUriForFile(context, context.packageName + ".reviewed", review.file)
+    }
+    fun installerIntent(review: ImportReview, expected: String): Intent {
+        val uri = reviewedUri(review, expected)
+        val request = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val candidates = context.packageManager.queryIntentActivities(request, PackageManager.MATCH_DEFAULT_ONLY)
+            .filter { it.activityInfo.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0 }
+            .distinctBy { it.activityInfo.packageName }
+        check(candidates.size == 1) { "No unique system installer" }
+        val installer = candidates.single().activityInfo
+        return request.setClassName(installer.packageName, installer.name)
+            .putExtra(Intent.EXTRA_RETURN_RESULT, true)
     }
 }

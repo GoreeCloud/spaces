@@ -112,7 +112,20 @@ def main():
     wait_text("Available")
     start(user, COUNTER)
     wait_text("QA counter: 2")
-    print("Verified separate counters and owned-work freeze/thaw with data retained; actual provisioning and APK transfer not tested.", flush=True)
+    print("Verified separate counters and owned-work freeze/thaw with data retained.", flush=True)
+    # Temporary permission applies only to this disposable work-profile fixture.
+    test_apk = "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+    adb("install", "--user", user, "-t", test_apk)
+    adb("shell", "appops", "set", "--user", user, PKG, "REQUEST_INSTALL_PACKAGES", "allow")
+    try:
+        report = subprocess.check_output(["adb", "-s", SERIAL, "shell", "am", "instrument", "--user", user,
+            "-w", "-e", "disposable", "yes", PKG + ".test/com.goreecloud.spaces.ImportQaRunner"],
+            text=True, timeout=120)
+        print(report, flush=True)
+        assert "SPACES_IMPORT_QA_PASS" in report and "SPACES_IMPORT_QA_FAIL" not in report
+    finally:
+        adb("shell", "appops", "set", "--user", user, PKG, "REQUEST_INSTALL_PACKAGES", "default")
+    print("Reviewed APK import fixture verified; actual installation consent and provisioning not tested.", flush=True)
 
 if __name__ == "__main__":
     main()
