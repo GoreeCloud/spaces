@@ -34,10 +34,38 @@ class MainActivity : ComponentActivity() {
         else "Provisioning canceled or not completed. Check Android settings for any partially created profile."
         refresh()
     }
+    private val importer by lazy { ApkImport(this) }
+    private var importReview by mutableStateOf<ImportReview?>(null)
+    private var importBusy by mutableStateOf(false)
+    private var handedOff: ImportReview? = null
+    private val installerResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        handedOff?.let { importer.discard(it) }
+        handedOff = null
+        importBusy = false
+        notice = "Installer returned. Refresh the work app list to check the outcome."
+        refresh()
+    }
     private val apkPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) {
+        if (uri != null && !importBusy && importReview == null) {
+            importBusy = true
+            lifecycleScope.launch {
+                try {
+                    importReview = withContext(Dispatchers.IO) { importer.prepare(uri) }
+                } catch (_: Exception) {
+                    notice = "APK could not be staged or inspected. Nothing was installed."
+                } finally { importBusy = false }
+            }
+        }
+    }
+    private fun cancelImport(review: ImportReview) {
+        importReview = null
+        importer.discard(review)
+    }
+    private fun handOff(review: ImportReview, expected: String) {
+        importBusy = true
+        lifecycleScope.launch {
             try {
-                check(Guard.canImportApk(role(), packageManager.canRequestPackageInstalls(), uri.scheme))
+                val uri = withContext(Dispatchers.IO) { importer.reviewedUri(review, expected) }
                 val request = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 val candidates = packageManager.queryIntentActivities(request, PackageManager.MATCH_DEFAULT_ONLY)
@@ -46,9 +74,17 @@ class MainActivity : ComponentActivity() {
                 check(candidates.size == 1)
                 val installer = candidates.single().activityInfo
                 request.setClassName(installer.packageName, installer.name)
-                startActivity(request)
-                notice = "APK handed to Android installer. Review its confirmation; installation is not yet verified."
-            } catch (_: RuntimeException) { notice = "No authorized system installer available, or APK access denied." }
+                request.putExtra(Intent.EXTRA_RETURN_RESULT, true)
+                handedOff = review
+                importReview = null
+                installerResult.launch(request)
+                notice = "Reviewed APK handed to Android installer. Installation is not verified."
+            } catch (_: Exception) {
+                handedOff = null
+                cancelImport(review)
+                importBusy = false
+                notice = "Installer unavailable or reviewed file changed. Nothing was verified as installed."
+            }
         }
     }
     private val exporter by lazy { ApkExport(this) }
@@ -80,6 +116,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() { super.onResume(); refresh() }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        importer.expire()
         setContent {
             MaterialTheme(colorScheme = if (androidx.compose.foundation.isSystemInDarkTheme()) darkColorScheme(primary=Color(0xFFBDB4FF)) else lightColorScheme(primary=Color(0xFF4F46B5))) {
                 val scope = rememberCoroutineScope()
@@ -115,7 +152,7 @@ class MainActivity : ComponentActivity() {
                             OutlinedButton(onClick={refresh()}, enabled=!busy) { Text("Refresh") }
                             TextButton(onClick={showHelp=true}) { Text("Support") }
                         }
-                        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if (busy || importBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
                         if (current?.role == SpaceRole.PERSONAL) {
                             Text("Create a separate Android work profile for independent app data. Android controls availability and consent.")
                             Button(onClick={confirm=true}, enabled=current.provision && !busy) { Text("Set up work profile") }
@@ -140,7 +177,7 @@ class MainActivity : ComponentActivity() {
                                         notice="Android controls this permission. Return and choose an APK if you decide to allow it."
                                     }
                                 } catch (_: RuntimeException) { notice="APK installation is unavailable on this device." }
-                            }, enabled=!busy) { Text("Choose APK") }
+                            }, enabled=!busy && !importBusy && importReview == null) { Text("Choose APK") }
                             if(current.affiliatedInstall) {
                             Text("Install an existing package in this affiliated profile.")
                             OutlinedTextField(value=pkg,onValueChange={pkg=it},label={Text("Package name")},singleLine=true,modifier=Modifier.fillMaxWidth())
@@ -159,6 +196,22 @@ class MainActivity : ComponentActivity() {
                             }
                         } else Text("No administrative actions are available here.")
                     }
+                }
+                importReview?.let { review ->
+                    var expected by remember(review) { mutableStateOf("") }
+                    AlertDialog(onDismissRequest={ if(!importBusy) cancelImport(review) },
+                        title={Text("Review APK before installing")},
+                        text={Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState())) {
+                            Text("Package: ${review.pkg}")
+                            Text("Version code: ${review.version} · ${review.receipt.bytes} bytes")
+                            Text("SHA-256: ${review.receipt.sha256}")
+                            Text("Reported signer fingerprints (not independently trusted):")
+                            review.signers.forEach { Text(it,style=MaterialTheme.typography.bodySmall) }
+                            OutlinedTextField(value=expected,onValueChange={expected=it},label={Text("Expected SHA-256 (optional)")})
+                            Text("Compare with a trusted export receipt. Android must still verify the package and ask for installation confirmation. Package versions may be shared across profiles.")
+                        }},
+                        confirmButton={TextButton(onClick={handOff(review,expected)},enabled=!importBusy && ImportIntegrity.acceptsDigest(expected,review.receipt.sha256)){Text("Continue to Android")}},
+                        dismissButton={TextButton(onClick={cancelImport(review)},enabled=!importBusy){Text("Cancel")}})
                 }
                 if (showExport) AlertDialog(onDismissRequest={showExport=false},title={Text("Export installed app APK")},text={
                     Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState())) {
