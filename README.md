@@ -12,3 +12,5 @@ APK export now checks destination readback against the source SHA-256 receipt; a
 Work-side APK import now stages a bounded private copy, displays package/version/digest and reported signer fingerprints, optionally compares an expected SHA-256, and grants only the reviewed URI to the system installer. Android remains the installation authority. No silent install, split APK import or independently established signer trust.
 
 Disposable hosted instrumentation tests exercise the actual work-side staging, package metadata, readback, digest mismatch, tampering, malformed APK cleanup and system-installer intent resolution. The test APK embeds only the synthetic fixture and is not shipped. This does not automate or verify actual Android installation consent.
+
+After a successful Android installer result, Spaces compares the visible work-profile package version and current signer fingerprints with the reviewed APK. Cancellation, mismatched metadata, and package visibility failures are reported separately. Matching metadata does not prove byte-identical installation or that a new install occurred.

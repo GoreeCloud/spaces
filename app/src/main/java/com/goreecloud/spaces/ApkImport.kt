@@ -35,6 +35,18 @@ internal object ImportIntegrity {
     }
 }
 
+internal enum class InstallOutcome { MATCH, MISMATCH, NOT_VISIBLE, NOT_CONFIRMED }
+
+internal object InstallVerification {
+    fun compare(resultOk: Boolean, expectedVersion: Long, expectedSigners: List<String>,
+                actualVersion: Long?, actualSigners: List<String>?): InstallOutcome {
+        if (!resultOk) return InstallOutcome.NOT_CONFIRMED
+        if (actualVersion == null || actualSigners == null) return InstallOutcome.NOT_VISIBLE
+        return if (expectedVersion == actualVersion && expectedSigners.isNotEmpty() &&
+            expectedSigners.toSet() == actualSigners.toSet()) InstallOutcome.MATCH else InstallOutcome.MISMATCH
+    }
+}
+
 internal data class ImportReview(
     val file: File,
     val pkg: String,
@@ -90,6 +102,16 @@ internal class ApkImport(private val context: Context) {
         check(ImportIntegrity.acceptsDigest(expected, review.receipt.sha256))
         review.file.inputStream().use { BoundedApkCopy.verify(it, review.receipt) }
         return FileProvider.getUriForFile(context, context.packageName + ".reviewed", review.file)
+    }
+    fun verifyInstalled(review: ImportReview, resultOk: Boolean): InstallOutcome {
+        if (!resultOk || context.role() != SpaceRole.OWNED_WORK) return InstallOutcome.NOT_CONFIRMED
+        val info = try {
+            context.packageManager.getPackageInfo(review.pkg, PackageManager.GET_SIGNING_CERTIFICATES)
+        } catch (_: PackageManager.NameNotFoundException) { return InstallOutcome.NOT_VISIBLE }
+        val certs = info.signingInfo?.apkContentsSigners?.map {
+            MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).joinToString("") { b -> "%02x".format(b) }
+        }
+        return InstallVerification.compare(resultOk, review.version, review.signers, info.longVersionCode, certs)
     }
     fun installerIntent(review: ImportReview, expected: String): Intent {
         val uri = reviewedUri(review, expected)

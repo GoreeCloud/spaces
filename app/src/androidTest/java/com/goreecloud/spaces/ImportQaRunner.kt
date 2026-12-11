@@ -3,9 +3,7 @@ package com.goreecloud.spaces
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Bundle
-import android.os.SystemClock
 import androidx.core.content.FileProvider
 import java.io.File
 
@@ -14,9 +12,12 @@ class ImportQaRunner : Instrumentation() {
     private val fixturePackage = "com.goreecloud.spaces.qa"
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
-        check(arguments?.getString("disposable") == "yes" &&
-            android.os.Build.FINGERPRINT.contains("generic", ignoreCase = true)) {
-            "Disposable emulator opt-in required"
+        if (arguments?.getString("disposable") != "yes" ||
+            android.os.Build.HARDWARE !in setOf("ranchu", "goldfish")) {
+            finish(Activity.RESULT_CANCELED, Bundle().apply {
+                putString("stream", "SPACES_IMPORT_QA_FAIL: disposable emulator opt-in required")
+            })
+            return
         }
         start()
     }
@@ -68,7 +69,11 @@ class ImportQaRunner : Instrumentation() {
                 intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0 &&
                 intent.flags and (Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION) == 0)
             check(intent.data != uri)
-            // No UI consent is automated here: resolution/URI integrity only.
+            // Fixture already installed in the owned work profile by the isolation test.
+            check(importer.verifyInstalled(fresh, true) == InstallOutcome.MATCH)
+            check(importer.verifyInstalled(fresh, false) == InstallOutcome.NOT_CONFIRMED)
+            check(importer.verifyInstalled(fresh.copy(version = fresh.version + 1), true) == InstallOutcome.MISMATCH)
+            // Synthetic result flags exercise metadata comparison, not actual installer consent.
             importer.discard(fresh)
             check(!fresh.file.exists())
             review = null

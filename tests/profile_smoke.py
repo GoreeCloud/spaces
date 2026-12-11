@@ -122,7 +122,10 @@ def main():
             "-w", "-e", "disposable", "yes", PKG + ".test/com.goreecloud.spaces.ImportQaRunner"],
             text=True, timeout=120)
         print(report, flush=True)
-        assert "SPACES_IMPORT_QA_PASS" in report and "SPACES_IMPORT_QA_FAIL" not in report
+        if "SPACES_IMPORT_QA_PASS" not in report or "SPACES_IMPORT_QA_FAIL" in report:
+            # Collect only the synthetic emulator crash buffer, not device/user data.
+            print(adb("logcat", "-b", "crash", "-d", "-t", "100"), flush=True)
+            raise AssertionError("Import instrumentation did not pass")
     finally:
         adb("shell", "appops", "set", "--user", user, PKG, "REQUEST_INSTALL_PACKAGES", "default")
     print("Reviewed APK import fixture verified; actual installation consent and provisioning not tested.", flush=True)

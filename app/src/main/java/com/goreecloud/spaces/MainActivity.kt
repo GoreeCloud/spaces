@@ -36,12 +36,30 @@ class MainActivity : ComponentActivity() {
     private var importReview by mutableStateOf<ImportReview?>(null)
     private var importBusy by mutableStateOf(false)
     private var handedOff: ImportReview? = null
-    private val installerResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        handedOff?.let { importer.discard(it) }
+    private val installerResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val review = handedOff
         handedOff = null
-        importBusy = false
-        notice = "Installer returned. Refresh the work app list to check the outcome."
-        refresh()
+        importBusy = true
+        lifecycleScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                if (review == null) InstallOutcome.NOT_CONFIRMED
+                else try {
+                    importer.verifyInstalled(review, result.resultCode == Activity.RESULT_OK)
+                } catch (_: Exception) {
+                    InstallOutcome.NOT_VISIBLE
+                } finally {
+                    runCatching { importer.discard(review) }
+                }
+            }
+            notice = when (outcome) {
+                InstallOutcome.MATCH -> "Android reported success; installed package version and signer match the review."
+                InstallOutcome.MISMATCH -> "Installer reported success, but visible package metadata differs from the review."
+                InstallOutcome.NOT_VISIBLE -> "Installer reported success, but installed package metadata could not be verified."
+                InstallOutcome.NOT_CONFIRMED -> "Installation not confirmed. Refresh the work app list to check the outcome."
+            }
+            importBusy = false
+            refresh()
+        }
     }
     private val apkPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null && !importBusy && importReview == null) {
