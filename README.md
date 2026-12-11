@@ -14,3 +14,5 @@ Work-side APK import now stages a bounded private copy, displays package/version
 Disposable hosted instrumentation tests exercise the actual work-side staging, package metadata, readback, digest mismatch, tampering, malformed APK cleanup and system-installer intent resolution. The test APK embeds only the synthetic fixture and is not shipped. This does not automate or verify actual Android installation consent.
 
 After a successful Android installer result, Spaces compares the visible work-profile package version and current signer fingerprints with the reviewed APK. Cancellation, mismatched metadata, and package visibility failures are reported separately. Matching metadata does not prove byte-identical installation or that a new install occurred.
+
+Installer handoff metadata can survive Android activity recreation through validated saved state. Spaces never automatically repeats an installation or restores URI authority; pending reviews must be selected again. Runtime recreation and process-death recovery remain unqualified.

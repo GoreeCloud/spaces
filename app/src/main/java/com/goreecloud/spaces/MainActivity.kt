@@ -120,10 +120,21 @@ class MainActivity : ComponentActivity() {
     private fun refresh() {
         state = try { engine.snapshot() } catch (_: RuntimeException) { notice = "Android could not report the current profile state."; null }
     }
+    override fun onSaveInstanceState(outState: Bundle) {
+        handedOff?.let { outState.putBundle("spaces.pending.install", importer.saveReview(it)) }
+        super.onSaveInstanceState(outState)
+    }
     override fun onResume() { super.onResume(); refresh() }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        importer.expire()
+        // Restore only previously handed-off metadata, not permission or an install request.
+        // A pending review must be selected and reviewed again after recreation.
+        handedOff = savedInstanceState?.getBundle("spaces.pending.install")?.let {
+            runCatching { importer.restoreReview(it) }.getOrNull()
+        }
+        importBusy = handedOff != null
+        if (handedOff != null) notice = "Waiting for Android's installer result. No install will be retried automatically."
+        lifecycleScope.launch(Dispatchers.IO) { runCatching { importer.expire() } }
         setContent {
             MaterialTheme(colorScheme = if (androidx.compose.foundation.isSystemInDarkTheme()) darkColorScheme(primary=Color(0xFFBDB4FF)) else lightColorScheme(primary=Color(0xFF4F46B5))) {
                 val scope = rememberCoroutineScope()

@@ -47,6 +47,15 @@ internal object InstallVerification {
     }
 }
 
+internal object ReviewStateValidation {
+    fun validName(name: String) = name.length <= 128 &&
+        Regex("spaces-[A-Za-z0-9_-]+[.]apk").matches(name)
+    fun validReceipt(bytes: Long, sha256: String) =
+        bytes in 1..BoundedApkCopy.MAX_BYTES && Regex("[0-9a-f]{64}").matches(sha256)
+    fun validSigners(signers: List<String>) = signers.size in 1..32 &&
+        signers.distinct().size == signers.size && signers.all { Regex("[0-9a-f]{64}").matches(it) }
+}
+
 internal data class ImportReview(
     val file: File,
     val pkg: String,
@@ -57,8 +66,34 @@ internal data class ImportReview(
 
 internal class ApkImport(private val context: Context) {
     private val folder = File(context.cacheDir, "reviewed-apks")
+    fun restoreReview(saved: android.os.Bundle): ImportReview? {
+        if (context.role() != SpaceRole.OWNED_WORK) return null
+        val name = saved.getString("file") ?: return null
+        val pkg = saved.getString("package") ?: return null
+        val version = saved.getLong("version", -1)
+        val bytes = saved.getLong("bytes", -1)
+        val sha = saved.getString("sha256") ?: return null
+        val signers = saved.getStringArrayList("signers") ?: return null
+        if (!ReviewStateValidation.validName(name) || !Guard.validPackage(pkg) ||
+            pkg == context.packageName || version < 0 ||
+            !ReviewStateValidation.validReceipt(bytes, sha) ||
+            !ReviewStateValidation.validSigners(signers)) return null
+        val file = File(folder, name)
+        // The installer may have already consumed the file; preserve metadata
+        // for the returned result, but never restore an installable URI automatically.
+        if (file.canonicalFile.parentFile != folder.canonicalFile) return null
+        return ImportReview(file, pkg, version, ExportReceipt(bytes, sha), signers)
+    }
+    fun saveReview(review: ImportReview): android.os.Bundle = android.os.Bundle().apply {
+        putString("file", review.file.name)
+        putString("package", review.pkg)
+        putLong("version", review.version)
+        putLong("bytes", review.receipt.bytes)
+        putString("sha256", review.receipt.sha256)
+        putStringArrayList("signers", ArrayList(review.signers))
+    }
     fun discard(review: ImportReview) {
-        if (review.file.parentFile == folder && review.file.name.startsWith("spaces-") && review.file.name.endsWith(".apk")) {
+        if (review.file.parentFile == folder && ReviewStateValidation.validName(review.file.name)) {
             val uri = FileProvider.getUriForFile(context, context.packageName + ".reviewed", review.file)
             context.revokeUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             review.file.delete()
@@ -67,7 +102,7 @@ internal class ApkImport(private val context: Context) {
     // Reclaim only our expired staging files, never arbitrary cache or user documents.
     fun expire() {
         val cutoff = System.currentTimeMillis() - 24L * 60 * 60 * 1000
-        folder.listFiles()?.filter { it.isFile && it.name.startsWith("spaces-") && it.name.endsWith(".apk") && it.lastModified() < cutoff }
+        folder.listFiles()?.filter { it.isFile && ReviewStateValidation.validName(it.name) && it.lastModified() < cutoff }
             ?.forEach {
                 val uri = FileProvider.getUriForFile(context, context.packageName + ".reviewed", it)
                 context.revokeUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)

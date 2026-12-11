@@ -70,6 +70,10 @@ class ImportQaRunner : Instrumentation() {
                 intent.flags and (Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION) == 0)
             check(intent.data != uri)
             // Fixture already installed in the owned work profile by the isolation test.
+            val restored = importer.restoreReview(importer.saveReview(fresh))
+            check(restored == fresh) { "Pending review metadata round trip failed" }
+            val invalid = importer.saveReview(fresh).apply { putString("file", "../spaces-escape.apk") }
+            check(importer.restoreReview(invalid) == null) { "Unsafe saved path accepted" }
             check(importer.verifyInstalled(fresh, true) == InstallOutcome.MATCH)
             check(importer.verifyInstalled(fresh, false) == InstallOutcome.NOT_CONFIRMED)
             check(importer.verifyInstalled(fresh.copy(version = fresh.version + 1), true) == InstallOutcome.MISMATCH)
