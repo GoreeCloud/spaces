@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.UserManager
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.InputStream
@@ -32,6 +33,16 @@ internal object ImportIntegrity {
     fun acceptsDigest(expected: String, observed: String): Boolean {
         val cleaned = expected.trim()
         return cleaned.isEmpty() || (Regex("[0-9a-fA-F]{64}").matches(cleaned) && cleaned.equals(observed, true))
+    }
+}
+
+internal enum class InstallAccess { WRONG_PROFILE, POLICY_BLOCKED, PERMISSION_REQUIRED, ALLOWED, UNAVAILABLE }
+internal object InstallAccessPolicy {
+    fun evaluate(role: SpaceRole, restricted: Boolean, allowed: Boolean): InstallAccess = when {
+        role != SpaceRole.OWNED_WORK -> InstallAccess.WRONG_PROFILE
+        restricted -> InstallAccess.POLICY_BLOCKED
+        allowed -> InstallAccess.ALLOWED
+        else -> InstallAccess.PERMISSION_REQUIRED
     }
 }
 
@@ -109,8 +120,15 @@ internal class ApkImport(private val context: Context) {
                 it.delete()
             }
     }
+    fun access(): InstallAccess = try {
+        val user = context.getSystemService(UserManager::class.java)
+        val restricted = listOf(UserManager.DISALLOW_INSTALL_APPS,
+            UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY)
+            .any { user.hasUserRestriction(it) }
+        InstallAccessPolicy.evaluate(context.role(), restricted, context.packageManager.canRequestPackageInstalls())
+    } catch (_: RuntimeException) { InstallAccess.UNAVAILABLE }
     fun prepare(uri: Uri): ImportReview {
-        check(Guard.canImportApk(context.role(), context.packageManager.canRequestPackageInstalls(), uri.scheme))
+        check(Guard.canReviewApk(context.role(), uri.scheme))
         check(folder.isDirectory || folder.mkdirs())
         val file = File.createTempFile("spaces-", ".apk", folder)
         try {
@@ -131,11 +149,18 @@ internal class ApkImport(private val context: Context) {
             throw e
         }
     }
-    fun reviewedUri(review: ImportReview, expected: String): Uri {
-        check(Guard.canImportApk(context.role(), context.packageManager.canRequestPackageInstalls(), "content"))
-        check(review.file.parentFile == folder && review.file.isFile)
+    fun verifyReview(review: ImportReview, expected: String) {
+        check(Guard.canReviewApk(context.role(), "content"))
+        check(review.file.parentFile == folder && review.file.isFile &&
+            ReviewStateValidation.validName(review.file.name) &&
+            review.file.canonicalFile.parentFile == folder.canonicalFile)
         check(ImportIntegrity.acceptsDigest(expected, review.receipt.sha256))
         review.file.inputStream().use { BoundedApkCopy.verify(it, review.receipt) }
+    }
+    fun reviewedUri(review: ImportReview, expected: String): Uri {
+        check(Guard.canImportApk(context.role(), access() == InstallAccess.ALLOWED, "content"))
+        verifyReview(review, expected)
+        check(access() == InstallAccess.ALLOWED)
         return FileProvider.getUriForFile(context, context.packageName + ".reviewed", review.file)
     }
     fun verifyInstalled(review: ImportReview, resultOk: Boolean): InstallOutcome {

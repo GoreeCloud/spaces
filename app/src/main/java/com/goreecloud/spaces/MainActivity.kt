@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
     private val importer by lazy { ApkImport(this) }
     private var importReview by mutableStateOf<ImportReview?>(null)
     private var importBusy by mutableStateOf(false)
+    private var installAccess by mutableStateOf(InstallAccess.UNAVAILABLE)
     private var handedOff: ImportReview? = null
     private val installerResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val review = handedOff
@@ -124,7 +125,13 @@ class MainActivity : ComponentActivity() {
         handedOff?.let { outState.putBundle("spaces.pending.install", importer.saveReview(it)) }
         super.onSaveInstanceState(outState)
     }
-    override fun onResume() { super.onResume(); refresh() }
+    override fun onResume() {
+        super.onResume()
+        refresh()
+        lifecycleScope.launch {
+            installAccess = withContext(Dispatchers.IO) { importer.access() }
+        }
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Restore only previously handed-off metadata, not permission or an install request.
@@ -189,11 +196,7 @@ class MainActivity : ComponentActivity() {
                             Button(onClick={
                                 try {
                                     check(role()==SpaceRole.OWNED_WORK)
-                                    if (packageManager.canRequestPackageInstalls()) apkPicker.launch("application/vnd.android.package-archive")
-                                    else {
-                                        startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:"+packageName)))
-                                        notice="Android controls this permission. Return and choose an APK if you decide to allow it."
-                                    }
+                                    apkPicker.launch("application/vnd.android.package-archive")
                                 } catch (_: RuntimeException) { notice="APK installation is unavailable on this device." }
                             }, enabled=!busy && !importBusy && importReview == null) { Text("Choose APK") }
                             if(current.affiliatedInstall) {
@@ -227,8 +230,22 @@ class MainActivity : ComponentActivity() {
                             review.signers.forEach { Text(it,style=MaterialTheme.typography.bodySmall) }
                             OutlinedTextField(value=expected,onValueChange={expected=it},label={Text("Expected SHA-256 (optional)")})
                             Text("Compare with a trusted export receipt. Android must still verify the package and ask for installation confirmation. Package versions may be shared across profiles.")
+                            when (installAccess) {
+                                InstallAccess.POLICY_BLOCKED -> Text("Profile or device policy blocks APK installation. Review is available; installation is not.")
+                                InstallAccess.PERMISSION_REQUIRED -> {
+                                    Text("Installation permission is not granted. You can review without granting it.")
+                                    TextButton(onClick={
+                                        try {
+                                            check(importer.access() == InstallAccess.PERMISSION_REQUIRED)
+                                            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:"+packageName)))
+                                        } catch (_: RuntimeException) { notice="Android installation settings unavailable." }
+                                    },enabled=!importBusy) { Text("Open Android installation settings") }
+                                }
+                                InstallAccess.ALLOWED -> Text("Android allows installation requests. Confirmation is still required.")
+                                else -> Text("Installation authorization unavailable.")
+                            }
                         }},
-                        confirmButton={TextButton(onClick={handOff(review,expected)},enabled=!importBusy && ImportIntegrity.acceptsDigest(expected,review.receipt.sha256)){Text("Continue to Android")}},
+                        confirmButton={TextButton(onClick={handOff(review,expected)},enabled=!importBusy && installAccess == InstallAccess.ALLOWED && ImportIntegrity.acceptsDigest(expected,review.receipt.sha256)){Text("Continue to Android")}},
                         dismissButton={TextButton(onClick={cancelImport(review)},enabled=!importBusy){Text("Cancel")}})
                 }
                 if (showExport) AlertDialog(onDismissRequest={showExport=false},title={Text("Export installed app APK")},text={

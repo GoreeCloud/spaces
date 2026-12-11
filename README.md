@@ -16,3 +16,5 @@ Disposable hosted instrumentation tests exercise the actual work-side staging, p
 After a successful Android installer result, Spaces compares the visible work-profile package version and current signer fingerprints with the reviewed APK. Cancellation, mismatched metadata, and package visibility failures are reported separately. Matching metadata does not prove byte-identical installation or that a new install occurred.
 
 Installer handoff metadata can survive Android activity recreation through validated saved state. Spaces never automatically repeats an installation or restores URI authority; pending reviews must be selected again. Runtime recreation and process-death recovery remain unqualified.
+
+APK review is now independent of permission to request installation. Device/profile restrictions and per-source authorization are checked before handoff. The disposable QA gate reports review integrity separately and still fails if installer authorization is blocked; it never changes profile policy.

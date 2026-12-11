@@ -13,8 +13,10 @@ internal object Guard {
         role == SpaceRole.OWNED_WORK && target != ownPackage && !system && launchable && validPackage(target)
     fun canInstallExisting(role: SpaceRole, affiliated: Boolean, ownPackage: String, target: String) =
         role == SpaceRole.OWNED_WORK && affiliated && target != ownPackage && validPackage(target)
+    fun canReviewApk(role: SpaceRole, scheme: String?) =
+        role == SpaceRole.OWNED_WORK && scheme == "content"
     fun canImportApk(role: SpaceRole, allowed: Boolean, scheme: String?) =
-        role == SpaceRole.OWNED_WORK && allowed && scheme == "content"
+        allowed && canReviewApk(role, scheme)
     fun canExport(role: SpaceRole, own: String, target: String, system: Boolean, split: Boolean) =
         role == SpaceRole.PERSONAL && target != own && !system && !split && validPackage(target)
     fun validPackage(value: String) = value.length in 3..255 && Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+").matches(value)
