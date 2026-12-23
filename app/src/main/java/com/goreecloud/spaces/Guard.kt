@@ -11,8 +11,15 @@ internal object Guard {
         role == SpaceRole.PERSONAL && platformAllowed && !otherProfiles
     fun canSuspend(role: SpaceRole, ownPackage: String, target: String, system: Boolean, launchable: Boolean) =
         role == SpaceRole.OWNED_WORK && target != ownPackage && !system && launchable && validPackage(target)
-    fun canInstallExisting(role: SpaceRole, affiliated: Boolean, ownPackage: String, target: String) =
-        role == SpaceRole.OWNED_WORK && affiliated && target != ownPackage && validPackage(target)
+    fun copyState(inWork: Boolean, split: Boolean, readable: Boolean): CopyState = when {
+        inWork -> CopyState.IN_WORK
+        split -> CopyState.SPLIT
+        readable -> CopyState.READY
+        else -> CopyState.UNAVAILABLE
+    }
+    /** Only a file from Spaces' own provider in another profile, which Android marks with a user number. */
+    fun canReceiveCopy(role: SpaceRole, scheme: String?, authority: String?, ownPackage: String) =
+        canReviewApk(role, scheme) && authority != null && Regex("[0-9]{1,9}@" + Regex.escape("$ownPackage.reviewed")).matches(authority)
     fun canReviewApk(role: SpaceRole, scheme: String?) =
         role == SpaceRole.OWNED_WORK && scheme == "content"
     fun canImportApk(role: SpaceRole, allowed: Boolean, scheme: String?) =

@@ -10,6 +10,7 @@ PKG = "com.goreecloud.spaces"
 ADMIN = PKG + "/.SpacesAdmin"
 ACTIVITY = PKG + "/.MainActivity"
 FIXTURE = PKG + ".qa"
+EXTRAS = ("bank", "chat", "mail", "notes")
 COUNTER = FIXTURE + "/.CounterActivity"
 
 def adb(*args):
@@ -33,6 +34,35 @@ def click_text(expected, timeout=40):
             pass
         time.sleep(2)
     raise AssertionError("Unique clickable text not observed: " + expected)
+
+def click_label(expected, timeout=40):
+    """Taps a control by its visible text or its accessible name."""
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        try:
+            matches = [n for n in dump_nodes() if expected in (n.get("text"), n.get("content-desc"))]
+            if matches:
+                points = [int(x) for x in re.findall(r"\d+", matches[0].get("bounds", ""))]
+                adb("shell", "input", "tap", str((points[0]+points[2])//2), str((points[1]+points[3])//2))
+                return
+        except (subprocess.SubprocessError, ET.ParseError):
+            pass
+        time.sleep(2)
+    raise AssertionError("Control not observed: " + expected)
+
+def shows(expected):
+    return any(expected in (n.get("text"), n.get("content-desc")) for n in dump_nodes())
+
+def wait_gone(expected, timeout=40):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        try:
+            if not shows(expected):
+                return
+        except (subprocess.SubprocessError, ET.ParseError):
+            pass
+        time.sleep(2)
+    raise AssertionError("Still on screen: " + expected)
 
 def start(user, activity):
     adb("shell", "am", "force-stop", "--user", user, activity.split("/")[0])
@@ -71,6 +101,18 @@ def save_screen(name):
     with open(os.path.join(folder, name + ".png"), "wb") as out:
         subprocess.run(["adb", "-s", SERIAL, "exec-out", "screencap", "-p"], stdout=out, timeout=45, check=True)
 
+def save_large_text(name, expected):
+    """The same screen at twice the text size. Nothing may crash or disappear."""
+    adb("shell", "settings", "put", "system", "font_scale", "2.0")
+    try:
+        time.sleep(4)
+        wait_text(expected)
+        save_screen(name + "-large-text")
+    finally:
+        adb("shell", "settings", "put", "system", "font_scale", "1.0")
+    time.sleep(4)
+    wait_text(expected)
+
 def save_light_and_dark(name, expected):
     """The same screen in both appearances. Leaves the emulator in light."""
     save_screen(name + "-light")
@@ -99,8 +141,14 @@ def check_navigation_buttons():
     print("Settings asks for dark navigation buttons:", light_navigation_requested(), flush=True)
     save_screen("settings-light")
     adb("shell", "am", "force-stop", "--user", "0", "com.android.settings")
-    adb("shell", "am", "start", "-W", "--user", "0", "-n", ACTIVITY)
-    wait_text("Export an app APK")
+    start("0", ACTIVITY)
+    wait_text("Give work its own space")
+
+def user_state(user):
+    """Android's own record of the fixture in one profile."""
+    lines = [l for l in adb("shell", "dumpsys", "package", FIXTURE).splitlines() if l.strip().startswith("User " + user + ":") and "suspended=" in l]
+    assert len(lines) == 1, "Unexpected record of the app in that profile: " + repr(lines)
+    return lines[0]
 
 def show_app_drawer():
     """Android's own launcher must list Spaces with its icon."""
@@ -135,7 +183,7 @@ def check_overlay_hidden():
     adb("shell", "input", "keyevent", "HOME")
     wait_overlay(True, "the test overlay shows over the home screen")
     adb("shell", "am", "start", "-W", "--user", "0", "-n", ACTIVITY)
-    wait_text("Personal environment")
+    wait_text("Also in Work")
     wait_overlay(False, "Spaces hides the overlay")
     adb("shell", "input", "keyevent", "HOME")
     wait_overlay(True, "the overlay is back after leaving Spaces")
@@ -152,12 +200,21 @@ def main():
     adb("install", "app/build/outputs/apk/debug/app-debug.apk")
     adb("shell", "input", "keyevent", "82")
     adb("shell", "am", "start", "-W", "--user", "0", "-n", ACTIVITY)
-    wait_text("Personal environment")
-    wait_text("Set up work profile")
-    wait_text("Export an app APK")
-    save_light_and_dark("personal", "Export an app APK")
+    wait_text("Give work its own space")
+    wait_text("Set up Work")
+    save_screen("setup")
+    save_large_text("setup", "Set up Work")
+    click_text("Not now")
+    wait_text("No apps to copy")
+    click_label("Settings")
+    wait_text("Appearance")
+    save_light_and_dark("app-settings", "Appearance")
+    adb("shell", "input", "keyevent", "BACK")
+    wait_text("No apps to copy")
     check_navigation_buttons()
-    adb("install", "qa-fixture/build/outputs/apk/debug/qa-fixture-debug.apk")
+    adb("install", "qa-fixture/build/outputs/apk/base/debug/qa-fixture-base-debug.apk")
+    for name in EXTRAS:
+        adb("install", f"qa-fixture/build/outputs/apk/{name}/debug/qa-fixture-{name}-debug.apk")
     start("0", COUNTER)
     wait_text("QA counter: 0")
     click_text("Increment")
@@ -170,18 +227,45 @@ def main():
     assert int(user) > 0
     # A profile that Spaces is not part of must block setup.
     start("0", ACTIVITY)
-    wait_text("Setup unavailable")
+    wait_text("This phone can’t add one right now")
+    assert not shows("Set up Work"), "Setup offered next to someone else's profile"
     adb("shell", "cmd", "package", "install-existing", "--user", user, PKG)
     result = adb("shell", "dpm", "set-profile-owner", "--user", user, ADMIN)
     assert "Success" in result, "Fixture owner not assigned"
     adb("shell", "am", "start-user", "-w", user)
     adb("shell", "am", "force-stop", "--user", "0", PKG)
     adb("shell", "am", "start", "-W", "--user", "0", "-n", ACTIVITY)
-    wait_text("Spaces is also in your work profile")
-    assert not any(n.get("text") == "Set up work profile" for n in dump_nodes()), "Setup offered twice"
+    wait_text("Also in Work")
+    assert not shows("Set up Work"), "Setup offered twice"
+    assert shows("Copy Spaces QA Fixture to Work"), "The app cannot be copied"
+    wait_text("5 apps")
+    for name in EXTRAS[1:]:
+        adb("shell", "cmd", "package", "install-existing", "--user", user, FIXTURE + "." + name)
+    start("0", ACTIVITY)
+    wait_text("In Work")
+    save_light_and_dark("personal", "Also in Work")
+    save_large_text("personal", "Bank")
+    click_text("Only here")
+    wait_gone("Mail")
+    assert shows("Copy Bank to Work") and shows("Copy Spaces QA Fixture to Work"), "The filter hides the wrong apps"
+    click_text("All")
+    click_label("Search apps")
+    adb("shell", "input", "text", "ban")
+    wait_gone("Mail")
+    assert shows("Bank"), "Search does not find an app by name"
+    save_screen("personal-search")
+    click_label("Close search")
+    wait_text("Mail")
+    click_text("Bank")
+    wait_text("Save the app file")
+    save_screen("personal-app")
+    adb("shell", "input", "keyevent", "BACK")
     adb("shell", "am", "start", "-W", "--user", user, "-n", ACTIVITY)
-    wait_text("Spaces is the profile owner")
-    wait_text("Choose APK")
+    wait_text("3 apps")
+    click_label("Add an app to Work")
+    wait_text("Install from a file")
+    save_screen("work-add")
+    adb("shell", "input", "keyevent", "BACK")
     adb("shell", "cmd", "package", "install-existing", "--user", user, FIXTURE)
     start(user, COUNTER)
     wait_text("QA counter: 0")
@@ -191,22 +275,29 @@ def main():
     wait_text("QA counter: 2")
     start(user, ACTIVITY)
     wait_text("Spaces QA Fixture")
-    click_text("Freeze")
-    wait_text("Freeze Spaces QA Fixture?")
-    save_screen("freeze-light")
-    click_text("Confirm")
-    wait_text("Suspended")
-    wait_text("Android confirmed the requested operation.")
+    wait_text("4 apps")
+    click_label("Freeze Spaces QA Fixture")
+    wait_text("4 apps, 1 frozen")
+    assert "suspended=true" in user_state(user), "Android does not list the app as suspended"
+    save_screen("work")
+    save_large_text("work", "Chat")
+    click_label("Active")
+    wait_gone("Thaw Spaces QA Fixture")
+    click_text("All")
     start("0", COUNTER)
     wait_text("QA counter: 1")
     start(user, ACTIVITY)
-    wait_text("Suspended")
-    click_text("Thaw")
-    wait_text("Thaw Spaces QA Fixture?")
-    click_text("Confirm")
-    wait_text("Android confirmed the requested operation.")
-    wait_text("Available")
-    save_light_and_dark("work", "Spaces QA Fixture")
+    wait_text("4 apps, 1 frozen")
+    click_label("Thaw Spaces QA Fixture")
+    wait_text("is active again.")
+    assert "suspended=false" in user_state(user), "Android still lists the app as suspended"
+    click_text("Spaces QA Fixture")
+    wait_text("Remove from Work")
+    save_screen("work-app")
+    adb("shell", "input", "keyevent", "BACK")
+    adb("shell", "am", "start", "-W", "--user", "0", "-n", ACTIVITY)
+    wait_text("In Work")
+    assert not shows("Copy Spaces QA Fixture to Work"), "An app that is already in Work was offered again"
     start(user, COUNTER)
     wait_text("QA counter: 2")
     print("Verified separate counters and owned-work freeze/thaw with data retained.", flush=True)

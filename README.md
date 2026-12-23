@@ -2,15 +2,17 @@
 
 **One device. Many spaces.**
 
-Spaces is a native Android app that sets up and manages a work profile, so you can keep separate copies of apps with separate data. It is written in Kotlin and Jetpack Compose, runs on Android 11 and later, works offline, and is licensed under Apache-2.0.
+Spaces is a native Android app that sets up and manages a work profile, so you can keep separate copies of apps with separate data. It is written in Kotlin and Jetpack Compose, runs on Android 11 and later, works offline, and is licensed under Apache-2.0. It includes the Figtree typeface under the [SIL Open Font License](app/src/main/assets/licenses/Figtree-OFL.txt).
 
 This is a development preview, not a release. Do not install it on a phone that already has a work profile.
 
 ## What it does today
 
 - **Sets up a work profile** through Android's own consent screens. It never takes over a profile that another administrator manages.
-- **Freezes and thaws apps** in the profile it owns. Android keeps the app's data.
-- **Exports an app's APK** from the personal side to a file you choose. It covers single-APK apps up to 512 MiB, reads the copy back, and shows its SHA-256.
+- **Shows one space at a time.** Personal and Work each have their own screen, and a switch at the bottom moves between them.
+- **Copies an app to Work** in one guided flow. Only the app is copied, never its accounts or data, and Android asks you to confirm.
+- **Freezes, thaws and removes apps** in Work. Freezing keeps the app's data; removing erases it.
+- **Saves an app's file** from the personal side to a place you choose. It covers single-APK apps up to 512 MiB, reads the copy back, and shows its SHA-256.
 - **Reviews an APK** on the work side before installing it. You see the package, version, SHA-256 and reported signer fingerprints, and can compare an expected SHA-256.
 - **Hands a reviewed APK to Android's installer.** Android still asks you to confirm. Afterward, Spaces compares the installed version and signer with the review.
 
@@ -22,7 +24,7 @@ Spaces only lifts the block it holds itself. If your phone or another administra
 
 ## Limits
 
-- Split APKs and automatic copying between profiles are not implemented.
+- Apps that come in several parts (split APKs) cannot be copied or installed yet. Many apps from app stores do.
 - A matching version and signer do not prove that the installed file is byte-for-byte the one you reviewed.
 - Signer fingerprints are reported, not independently trusted.
 - While you allow one install, other apps in the work profile could ask for one too. Android would still ask you to confirm.

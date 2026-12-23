@@ -4,4 +4,9 @@
     <style name="Theme.Spaces" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/spaces_window</item>
     </style>
+    <!-- Work is always slate. -->
+    <color name="spaces_window_work">#26313F</color>
+    <style name="Theme.Spaces.Work" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/spaces_window_work</item>
+    </style>
 </resources>

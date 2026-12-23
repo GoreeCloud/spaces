@@ -2,6 +2,27 @@
 
 There are no releases yet. These are development versions.
 
+## 0.1.0-dev.7 (build 7) — December 23, 2026
+
+**Changed**
+
+- A new interface. Personal and Work each fill the screen with their own look, and a switch at the bottom moves between them.
+- Freezing an app takes one tap, with an undo.
+- Installing shows its steps in order. The package, version, SHA-256 and signers are under "Show file details".
+
+**Added**
+
+- Copy an app from Personal to Work without saving a file first. Spaces still asks, and so does Android. Apps that come in several parts cannot be copied yet.
+- Personal lists the apps you installed and shows which are also in Work.
+- Open an app, see its Android settings, or remove it from Work.
+- Filters, search, settings with a light or dark choice (Android 12 and later), and help.
+- The Figtree typeface, bundled under the SIL Open Font License.
+- Permission to ask Android to remove an app. Android confirms each time.
+
+**Removed**
+
+- "Install existing package". It needed a kind of managed phone that Spaces does not support, so it never appeared.
+
 ## 0.1.0-dev.6 (build 6) — December 23, 2026
 
 **Changed**

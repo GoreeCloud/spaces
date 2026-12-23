@@ -1,152 +1,288 @@
 package com.goreecloud.spaces
 
-import android.os.Bundle
-import androidx.lifecycle.lifecycleScope
-import android.content.Intent
 import android.app.Activity
+import android.app.UiModeManager
+import android.content.Intent
+import android.graphics.Color as WindowColor
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private enum class Route { HOME, SETUP, SETTINGS, HELP, ABOUT }
+private class Notice(val text: String, val action: String? = null, val run: () -> Unit = {})
+
+/**
+ * Each profile runs its own copy of this screen: Personal on one side, Work on the other.
+ * Personal can also open it in Work through ReceiveCopy, to bring over one app.
+ */
 class MainActivity : ComponentActivity() {
     private val engine by lazy { ProfileEngine(this) }
+    private val importer by lazy { ApkImport(this) }
+    private val exporter by lazy { ApkExport(this) }
+    private val installWindow by lazy { InstallWindow(this) }
+    private val prefs by lazy { getSharedPreferences("look", MODE_PRIVATE) }
+
     private var state by mutableStateOf<ProfileState?>(null)
-    private var notice by mutableStateOf("")
+    private var notice by mutableStateOf<Notice?>(null)
+    private var route by mutableStateOf(Route.HOME)
+    private var setupLater by mutableStateOf(false)
+    private var busy by mutableStateOf(false)
+    private var appearance by mutableIntStateOf(0)
+
+    private var importReview by mutableStateOf<ImportReview?>(null)
+    private var face by mutableStateOf<ReviewFace?>(null)
+    private var installAccess by mutableStateOf(InstallAccess.UNAVAILABLE)
+    private var windowOpen by mutableStateOf(false)
+    private var handedOff: ImportReview? = null
+    /** True when Personal opened this screen to copy one app. It closes when that is over. */
+    private var receiving by mutableStateOf(false)
+    private var outgoing: OutgoingCopy? = null
+    private var saveSelection: ExportApp? = null
+
+    private fun say(text: String, action: String? = null, run: () -> Unit = {}) { notice = Notice(text, action, run) }
+
+    private fun refresh() {
+        lifecycleScope.launch {
+            state = withContext(Dispatchers.IO) { try { engine.snapshot() } catch (_: RuntimeException) { null } }
+            if (state == null) say("Android could not report the state of this space.")
+        }
+    }
+
+    // --- Setting up Work ---
+
     private val provision = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        notice = if (it.resultCode == Activity.RESULT_OK) "Android finished setup."
-        else "Provisioning canceled or not completed. Check Android settings for any partially created profile."
+        if (it.resultCode == Activity.RESULT_OK) { say("Work is ready."); route = Route.HOME }
+        else say("Setup didn’t finish. If a work profile appeared anyway, you can remove it in Android’s settings.")
         refresh()
     }
-    private val importer by lazy { ApkImport(this) }
-    private var importReview by mutableStateOf<ImportReview?>(null)
-    private var importBusy by mutableStateOf(false)
-    private var installAccess by mutableStateOf(InstallAccess.UNAVAILABLE)
-    private val installWindow by lazy { InstallWindow(this) }
-    private var windowOpen by mutableStateOf(false)
-    private suspend fun refreshAccess() {
-        val (access, open) = withContext(Dispatchers.IO) {
-            installWindow.reconcile()
-            importer.access() to installWindow.isOpen()
+    private fun setUp() {
+        try {
+            val request = engine.provisionIntent()
+            if (request != null) provision.launch(request) else { say("Android no longer allows this."); refresh() }
+        } catch (_: RuntimeException) { say("Android could not start the setup.") }
+    }
+    private fun openOther() {
+        try { engine.openOther() } catch (_: RuntimeException) { say("Android could not open the other space. Look for Spaces in your app drawer.") }
+    }
+
+    // --- Copying from Personal ---
+
+    private val copyResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val sent = outgoing
+        outgoing = null
+        if (sent == null) return@registerForActivityResult refresh()
+        lifecycleScope.launch {
+            // Asks Android, rather than trusting the answer that came back from the other profile.
+            val arrived = withContext(Dispatchers.IO) {
+                exporter.discard(sent)
+                runCatching { engine.snapshot() }.getOrNull()?.also { state = it }?.personal?.any { it.pkg == sent.app.pkg && it.copy == CopyState.IN_WORK } == true
+            }
+            say(when {
+                arrived && result.resultCode == Activity.RESULT_OK -> "${sent.app.label} is in Work now."
+                arrived || result.resultCode == RESULT_UNSURE -> "${sent.app.label} may be in Work, but Spaces could not confirm the copy. Check Work before using it."
+                else -> "${sent.app.label} was not copied."
+            })
         }
+    }
+    private fun copyToWork(app: PersonalApp) {
+        busy = true
+        lifecycleScope.launch {
+            try {
+                val staged = withContext(Dispatchers.IO) { exporter.stage(app.pkg) }
+                outgoing = staged
+                copyResult.launch(engine.copyIntent(staged.uri))
+            } catch (_: Exception) {
+                outgoing?.let { withContext(Dispatchers.IO) { exporter.discard(it) } }
+                outgoing = null
+                say("${app.label} could not be sent to Work. Open Work once, then try again.")
+            } finally { busy = false }
+        }
+    }
+    private val saveApk = registerForActivityResult(ActivityResultContracts.CreateDocument(APK)) { uri ->
+        val chosen = saveSelection
+        saveSelection = null
+        if (uri == null) return@registerForActivityResult
+        if (chosen == null) { say("That took too long. Delete the empty file and try again."); return@registerForActivityResult }
+        busy = true
+        lifecycleScope.launch {
+            say(withContext(Dispatchers.IO) {
+                try { "Saved and checked. SHA-256: ${exporter.export(chosen, uri).sha256}" }
+                catch (_: Exception) { "The file could not be checked. Delete it if it was created." }
+            })
+            busy = false
+        }
+    }
+    private fun saveFile(app: PersonalApp) {
+        lifecycleScope.launch {
+            val selection = withContext(Dispatchers.IO) { runCatching { exporter.catalog().firstOrNull { it.pkg == app.pkg } }.getOrNull() }
+            saveSelection = selection
+            try { saveApk.launch("${checkNotNull(selection).pkg}-${selection.version}.apk") }
+            catch (_: RuntimeException) { saveSelection = null; say("${app.label} could not be saved.") }
+        }
+    }
+
+    // --- Installing in Work ---
+
+    private suspend fun refreshAccess() {
+        val (access, open) = withContext(Dispatchers.IO) { installWindow.reconcile(); importer.access() to installWindow.isOpen() }
         installAccess = access
         windowOpen = open
     }
-    private fun openInstallWindow() {
-        importBusy = true
-        lifecycleScope.launch {
-            if (!withContext(Dispatchers.IO) { installWindow.open() }) notice = "Android did not allow the change. APK installs stay blocked."
-            refreshAccess()
-            importBusy = false
-        }
-    }
     private suspend fun endInstallWindow() {
-        if (!withContext(Dispatchers.IO) { installWindow.close() }) notice = "Android did not confirm that install protection is back on. Try again."
+        if (!withContext(Dispatchers.IO) { installWindow.close() }) say("Android did not confirm that new apps are blocked again. Try again.")
         refreshAccess()
     }
-    private var handedOff: ImportReview? = null
-    private val installerResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val review = handedOff
-        handedOff = null
-        importBusy = true
+    private fun review(uri: Uri) {
+        busy = true
+        notice = null
         lifecycleScope.launch {
-            val outcome = withContext(Dispatchers.IO) {
-                if (review == null) InstallOutcome.NOT_CONFIRMED
-                else try {
-                    importer.verifyInstalled(review, result.resultCode == Activity.RESULT_OK)
-                } catch (_: Exception) {
-                    InstallOutcome.NOT_VISIBLE
-                } finally {
-                    runCatching { importer.discard(review) }
-                }
-            }
-            notice = when (outcome) {
-                InstallOutcome.MATCH -> "Android reported success; installed package version and signer match the review."
-                InstallOutcome.MISMATCH -> "Installer reported success, but visible package metadata differs from the review."
-                InstallOutcome.NOT_VISIBLE -> "Installer reported success, but installed package metadata could not be verified."
-                InstallOutcome.NOT_CONFIRMED -> "Installation not confirmed. Refresh the work app list to check the outcome."
-            }
-            endInstallWindow()
-            importBusy = false
-            refresh()
+            try {
+                val prepared = withContext(Dispatchers.IO) { importer.prepare(uri) }
+                face = withContext(Dispatchers.IO) { importer.face(prepared) }
+                importReview = prepared
+                refreshAccess()
+            } catch (_: Exception) {
+                if (receiving) { setResult(Activity.RESULT_CANCELED); finish() }
+                else say("That file could not be read as an app. Nothing was installed.")
+            } finally { busy = false }
         }
     }
     private val apkPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null && !importBusy && importReview == null) {
-            importBusy = true
-            lifecycleScope.launch {
-                try {
-                    importReview = withContext(Dispatchers.IO) { importer.prepare(uri) }
-                } catch (_: Exception) {
-                    notice = "APK could not be staged or inspected. Nothing was installed."
-                } finally { importBusy = false }
-            }
+        if (uri != null && !busy && importReview == null) review(uri)
+    }
+    private fun pickFile() {
+        try { check(role() == SpaceRole.OWNED_WORK); apkPicker.launch(APK) }
+        catch (_: RuntimeException) { say("Android’s file picker is not available here.") }
+    }
+    private fun cancelImport() {
+        importReview?.let { importer.discard(it) }
+        importReview = null
+        face = null
+        lifecycleScope.launch {
+            endInstallWindow()
+            if (receiving) { setResult(Activity.RESULT_CANCELED); finish() }
         }
     }
-    private fun cancelImport(review: ImportReview) {
-        importReview = null
-        importer.discard(review)
-        lifecycleScope.launch { endInstallWindow() }
+    /** One tap: lift Spaces' own block, then go straight on if Android needs nothing else. */
+    private fun allowAndContinue(expected: String) {
+        busy = true
+        lifecycleScope.launch {
+            val opened = withContext(Dispatchers.IO) { installWindow.open() }
+            refreshAccess()
+            busy = false
+            if (!opened) say("Android did not allow the change. New apps stay blocked.")
+            else if (installAccess == InstallAccess.ALLOWED) handOff(expected)
+        }
     }
-    private fun handOff(review: ImportReview, expected: String) {
-        importBusy = true
+    private fun openInstallPermission() {
+        try {
+            check(importer.access() == InstallAccess.PERMISSION_REQUIRED)
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:$packageName".toUri()))
+        } catch (_: RuntimeException) { say("Android’s settings could not be opened.") }
+    }
+    private fun handOff(expected: String) {
+        val review = importReview ?: return
+        busy = true
         lifecycleScope.launch {
             try {
                 val request = withContext(Dispatchers.IO) { importer.installerIntent(review, expected) }
                 handedOff = review
-                importReview = null
                 installerResult.launch(request)
-                notice = "Reviewed APK handed to Android installer. Installation is not verified."
             } catch (_: Exception) {
                 handedOff = null
-                cancelImport(review)
-                importBusy = false
-                notice = "Installer unavailable or reviewed file changed. Nothing was verified as installed."
+                busy = false
+                say("Android’s installer is not available, or the file changed. Nothing was installed.")
             }
         }
     }
-    private val exporter by lazy { ApkExport(this) }
-    private var exportSelection: ExportApp? = null
-    private var exportCatalog by mutableStateOf<List<ExportApp>>(emptyList())
-    private var showExport by mutableStateOf(false)
-    private var exporting by mutableStateOf(false)
-    private val saveApk = registerForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.android.package-archive")) { uri ->
-        val chosen = exportSelection
-        exportSelection = null
-        if (uri != null && chosen != null) {
-            exporting = true
-            lifecycleScope.launch {
-                notice = withContext(Dispatchers.IO) {
-                    try {
-                        val receipt = exporter.export(chosen, uri)
-                        "Exported and read back ${receipt.bytes} bytes. SHA-256: ${receipt.sha256}. Transfer through Android's permitted file sharing, then choose APK in work Spaces."
-                    } catch (_: Exception) {
-                        "Export not verified. Discard the selected output if it was created or partially written."
-                    }
-                }
-                exporting = false
+    private val installerResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val review = handedOff
+        handedOff = null
+        busy = true
+        lifecycleScope.launch {
+            val name = face?.label ?: "The app"
+            val outcome = withContext(Dispatchers.IO) {
+                if (review == null) InstallOutcome.NOT_CONFIRMED
+                else try { importer.verifyInstalled(review, result.resultCode == Activity.RESULT_OK) }
+                catch (_: Exception) { InstallOutcome.NOT_VISIBLE }
+                finally { runCatching { importer.discard(review) } }
             }
-        } else if (uri != null) notice = "Export selection expired. Discard the empty output and choose again."
+            importReview = null
+            face = null
+            say(when (outcome) {
+                InstallOutcome.MATCH -> "$name is in Work now. Android installed the file you reviewed."
+                InstallOutcome.MISMATCH -> "Android installed something that differs from the file you reviewed. Check $name before using it."
+                InstallOutcome.NOT_VISIBLE -> "Android said it installed $name, but Spaces could not confirm it."
+                InstallOutcome.NOT_CONFIRMED -> "$name was not installed."
+            })
+            endInstallWindow()
+            busy = false
+            if (receiving) {
+                setResult(when (outcome) {
+                    InstallOutcome.MATCH -> Activity.RESULT_OK
+                    InstallOutcome.NOT_CONFIRMED -> Activity.RESULT_CANCELED
+                    else -> RESULT_UNSURE
+                })
+                finish()
+            } else refresh()
+        }
     }
-    private fun refresh() {
-        state = try { engine.snapshot() } catch (_: RuntimeException) { notice = "Android could not report the current profile state."; null }
+
+    // --- Looking after apps in Work ---
+
+    private fun freeze(app: AppEntry) {
+        busy = true
+        lifecycleScope.launch {
+            val done = withContext(Dispatchers.IO) { try { engine.suspend(app.pkg, !app.suspended) } catch (_: RuntimeException) { false } }
+            if (!done) say("Android did not change ${app.label}.")
+            else say(if (app.suspended) "${app.label} is active again." else "${app.label} is frozen.", "Undo") { freeze(app.copy(suspended = !app.suspended)) }
+            busy = false
+            refresh()
+        }
+    }
+    private fun launchOr(message: String, request: () -> Intent?) {
+        try { startActivity(checkNotNull(request())) } catch (_: RuntimeException) { say(message) }
+    }
+    private fun openApp(pkg: String, label: String) = launchOr("$label can’t be opened from here.") { packageManager.getLaunchIntentForPackage(pkg) }
+    private fun appInfo(pkg: String) = launchOr("Android’s settings could not be opened.") { Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$pkg".toUri()) }
+    private fun remove(app: AppEntry) = launchOr("Android could not start removing ${app.label}.") { Intent(Intent.ACTION_DELETE, "package:${app.pkg}".toUri()) }
+    private fun web(page: String) = launchOr("No browser is available in this space.") { Intent(Intent.ACTION_VIEW, (SOURCE + page).toUri()) }
+
+    // --- Screen ---
+
+    private fun chooseAppearance(value: Int) {
+        if (Build.VERSION.SDK_INT < 31) return
+        appearance = value
+        prefs.edit().putInt("appearance", value).apply()
+        getSystemService(UiModeManager::class.java).setApplicationNightMode(
+            intArrayOf(UiModeManager.MODE_NIGHT_AUTO, UiModeManager.MODE_NIGHT_NO, UiModeManager.MODE_NIGHT_YES)[value])
     }
     override fun onSaveInstanceState(outState: Bundle) {
         handedOff?.let { outState.putBundle("spaces.pending.install", importer.saveReview(it)) }
+        outState.putString("route", route.name)
+        outState.putBoolean("setup-later", setupLater)
         super.onSaveInstanceState(outState)
     }
     override fun onResume() {
@@ -155,157 +291,102 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { refreshAccess() }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Keeps the clock and battery readable on a light or dark page.
+        val work = role() != SpaceRole.PERSONAL
+        // Keeps the clock and battery readable on every page. The screen adjusts them again below.
         enableEdgeToEdge()
-        // The page reaches the bottom edge in one color, so Android's extra tint there is not needed.
         window.isNavigationBarContrastEnforced = false
         super.onCreate(savedInstanceState)
         // Other apps must not cover a button here. Android 11 offers no way to hide their windows.
-        if (android.os.Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(true)
+        if (Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(true)
+        if (work) {
+            window.setBackgroundDrawable(ColorDrawable(WORK_WINDOW))
+            if (Build.VERSION.SDK_INT >= 31) splashScreen.setSplashScreenTheme(R.style.Theme_Spaces_Work)
+        }
+        appearance = prefs.getInt("appearance", 0).coerceIn(0, 2)
+        route = savedInstanceState?.getString("route")?.let { runCatching { Route.valueOf(it) }.getOrNull() } ?: Route.HOME
+        setupLater = savedInstanceState?.getBoolean("setup-later") ?: false
         // Restore only previously handed-off metadata, not permission or an install request.
         // A pending review must be selected and reviewed again after recreation.
-        handedOff = savedInstanceState?.getBundle("spaces.pending.install")?.let {
-            runCatching { importer.restoreReview(it) }.getOrNull()
+        handedOff = savedInstanceState?.getBundle("spaces.pending.install")?.let { runCatching { importer.restoreReview(it) }.getOrNull() }
+        busy = handedOff != null
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching { importer.expire() }
+            runCatching { exporter.expire() }
+            runCatching { engine.allowCopies() }
         }
-        importBusy = handedOff != null
-        if (handedOff != null) notice = "Waiting for Android's installer result. No install will be retried automatically."
-        lifecycleScope.launch(Dispatchers.IO) { runCatching { importer.expire() } }
+        val incoming = intent.takeIf { it.action == ProfileEngine.ACTION_COPY }
+        receiving = incoming != null
+        if (receiving && handedOff == null) {
+            val uri = incoming?.data
+            if (uri != null && Guard.canReceiveCopy(role(), uri.scheme, uri.encodedAuthority, packageName)) review(uri)
+            else { setResult(Activity.RESULT_CANCELED); finish() }
+        }
         setContent {
-            MaterialTheme(colorScheme = if (androidx.compose.foundation.isSystemInDarkTheme()) SpacesColors.dark else SpacesColors.light) {
-                val scope = rememberCoroutineScope()
-                var confirm by remember { mutableStateOf(false) }
-                var pkg by remember { mutableStateOf("") }
-                var target by remember { mutableStateOf<AppEntry?>(null) }
-                var busy by remember { mutableStateOf(false) }
-                var search by remember { mutableStateOf("") }
-                var showHelp by remember { mutableStateOf(false) }
-                fun runAction(action: () -> Boolean) {
-                    busy = true
-                    scope.launch {
-                        notice = withContext(Dispatchers.IO) {
-                            try { if (action()) "Android confirmed the requested operation." else "Operation not confirmed by Android." }
-                            catch (_: RuntimeException) { "Operation denied or unavailable on this device." }
-                        }
-                        refresh(); busy = false
-                    }
+            val dark = isSystemInDarkTheme()
+            val personal = if (dark) SpacesColors.dark else SpacesColors.light
+            val current = state
+            val home = current?.role == SpaceRole.PERSONAL && route == Route.HOME
+            val setup = route == Route.SETUP || (home && !current.canOpenOther && !setupLater)
+            val copying = importReview != null || receiving
+            val scheme = if (work || (setup && current != null)) SpacesColors.work else personal
+            val top = if (copying) personal else scheme
+            LaunchedEffect(top, scheme) {
+                WindowCompat.getInsetsController(window, window.decorView).run {
+                    isAppearanceLightStatusBars = top.background.luminance() > 0.5f
+                    isAppearanceLightNavigationBars = scheme.background.luminance() > 0.5f
                 }
-                Surface(Modifier.fillMaxSize()) {
-                    val current = state
-                    Column(Modifier.fillMaxSize().padding(WindowInsets.safeDrawing.asPaddingValues()).padding(20.dp), verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                        Text("Spaces", style=MaterialTheme.typography.headlineLarge)
-                        Text("One device. Many spaces.", style=MaterialTheme.typography.bodyMedium)
-                        Text(when(current?.role) {
-                            SpaceRole.OWNED_WORK -> "Work profile · Spaces is the profile owner"
-                            SpaceRole.OTHER_WORK -> "Work profile · managed by another administrator"
-                            SpaceRole.PERSONAL -> "Personal environment"
-                            null -> "Profile status unavailable"
-                        }, style=MaterialTheme.typography.titleMedium)
-                        if (notice.isNotEmpty()) Text(notice, color=MaterialTheme.colorScheme.primary)
-                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                            SecondaryButton(onClick={refresh()}, enabled=!busy) { Text("Refresh") }
-                            TextButton(onClick={showHelp=true}) { Text("Support") }
-                        }
-                        if (busy || importBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        if (current?.role == SpaceRole.PERSONAL) {
-                            if (current.canOpenOther) {
-                                Text("Spaces is also in your work profile. Open it there to manage that profile's apps.")
-                                Button(onClick={try { engine.openOther() } catch (_: RuntimeException) { notice="Spaces could not be opened there. Use the Work tab in your app drawer." }}) { Text("Open work Spaces") }
-                            } else {
-                                Text("Create a separate Android work profile for independent app data. Android controls availability and consent.")
-                                Button(onClick={confirm=true}, enabled=current.provision && !busy) { Text("Set up work profile") }
-                                if (!current.provision) Text("Setup unavailable: Android policy or another visible profile prevents safe provisioning.")
-                            }
-                            SecondaryButton(onClick={
-                                exporting=true
-                                scope.launch {
-                                    exportCatalog=withContext(Dispatchers.IO) { try { exporter.catalog() } catch (_: Exception) { emptyList() } }
-                                    exporting=false; showExport=true
-                                }
-                            }, enabled=!exporting && !busy) { Text("Export an app APK") }
-                            if (exporting) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        } else if (current?.role == SpaceRole.OWNED_WORK) {
-                            Text("Install an APK you trust into this work profile. Android verifies and confirms installation; app data is not copied.")
-                            Button(onClick={
-                                try {
-                                    check(role()==SpaceRole.OWNED_WORK)
-                                    apkPicker.launch("application/vnd.android.package-archive")
-                                } catch (_: RuntimeException) { notice="APK installation is unavailable on this device." }
-                            }, enabled=!busy && !importBusy && importReview == null) { Text("Choose APK") }
-                            if (windowOpen) {
-                                Text("APK installs are temporarily allowed in this work profile.")
-                                SecondaryButton(onClick={lifecycleScope.launch { endInstallWindow() }}) { Text("Block APK installs now") }
-                            }
-                            if(current.affiliatedInstall) {
-                            Text("Install an existing package in this affiliated profile.")
-                            OutlinedTextField(value=pkg,onValueChange={pkg=it},label={Text("Package name")},singleLine=true,modifier=Modifier.fillMaxWidth())
-                            Button(onClick={val name=pkg.trim(); runAction { engine.installExisting(name) }}, enabled=!busy && Guard.validPackage(pkg.trim())) { Text("Install existing package") }
-                            }
-                            OutlinedTextField(value=search,onValueChange={search=it},label={Text("Search managed apps")},singleLine=true,modifier=Modifier.fillMaxWidth())
-                            Text("Non-system launchable apps · ${current.apps.size}",style=MaterialTheme.typography.titleSmall)
-                            LazyColumn(Modifier.weight(1f)) {
-                                items(current.apps.filter { it.label.contains(search,true) || it.pkg.contains(search,true) },key={it.pkg}) { app ->
-                                    Row(Modifier.fillMaxWidth().padding(vertical=8.dp),horizontalArrangement=Arrangement.SpaceBetween) {
-                                        Column(Modifier.weight(1f)) { Text(app.label); Text(if(app.suspended) "Suspended" else "Available",style=MaterialTheme.typography.bodySmall); Text(app.pkg,style=MaterialTheme.typography.bodySmall) }
-                                        TextButton(onClick={target=app}, enabled=!busy) { Text(if(app.suspended) "Thaw" else "Freeze") }
-                                    }
-                                    HorizontalDivider()
-                                }
-                            }
-                        } else Text("No administrative actions are available here.")
-                    }
+            }
+            LaunchedEffect(notice) { if (notice != null) { delay(12_000); notice = null } }
+            SpacesTheme(scheme) {
+                val bar: @Composable () -> Unit = { notice?.let { n -> NoticeBar(n.text, n.action, { notice = null; n.run() }) { notice = null } } }
+                var sheetFor by remember { mutableStateOf<Any?>(null) }
+                val leave = { route = if (route == Route.HELP || route == Route.ABOUT) Route.SETTINGS else Route.HOME }
+                BackHandler(copying && !busy) { cancelImport() }
+                BackHandler(!copying && route != Route.HOME) { leave() }
+                val version = remember { packageManager.getPackageInfo(packageName, 0).let { "${it.versionName} · build ${it.longVersionCode}" } }
+                when {
+                    copying -> CopyScreen(importReview, face, receiving, installAccess, busy, personal, bar, ::cancelImport, ::allowAndContinue, ::openInstallPermission, ::handOff)
+                    route == Route.SETTINGS -> SettingsScreen(if (!work && Build.VERSION.SDK_INT >= 31) appearance else null, ::chooseAppearance, version.substringBefore(" ·"),
+                        { route = Route.HELP }, { web("/issues") }, { route = Route.ABOUT }, leave)
+                    route == Route.HELP -> HelpScreen(leave)
+                    route == Route.ABOUT -> AboutScreen(version, { web("") }, leave)
+                    current == null -> Surface(Modifier.fillMaxSize()) { bar() }
+                    current.role == SpaceRole.OTHER_WORK -> OtherWorkScreen()
+                    current.role == SpaceRole.OWNED_WORK -> WorkScreen(current.apps, windowOpen, busy, bar, { lifecycleScope.launch { endInstallWindow() } }, ::freeze,
+                        { sheetFor = it }, ::openOther, { sheetFor = Unit }) { route = Route.SETTINGS }
+                    setup -> SetupScreen(current.provision, bar, ::setUp) { setupLater = true; route = Route.HOME }
+                    else -> PersonalScreen(current.personal, current.canOpenOther, busy, bar, { if (current.canOpenOther) copyToWork(it) else route = Route.SETUP }, { sheetFor = it },
+                        { if (current.canOpenOther) openOther() else route = Route.SETUP }) { route = Route.SETTINGS }
                 }
-                importReview?.let { review ->
-                    var expected by remember(review) { mutableStateOf("") }
-                    AlertDialog(onDismissRequest={ if(!importBusy) cancelImport(review) },
-                        title={Text("Review APK before installing")},
-                        text={Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState())) {
-                            Text("Package: ${review.pkg}")
-                            Text("Version code: ${review.version} · ${review.receipt.bytes} bytes")
-                            Text("SHA-256: ${review.receipt.sha256}")
-                            Text("Reported signer fingerprints (not independently trusted):")
-                            review.signers.forEach { Text(it,style=MaterialTheme.typography.bodySmall) }
-                            OutlinedTextField(value=expected,onValueChange={expected=it},label={Text("Expected SHA-256 (optional)")})
-                            Text("Compare with a trusted export receipt. Android must still verify the package and ask for installation confirmation. Package versions may be shared across profiles.")
-                            when (installAccess) {
-                                InstallAccess.POLICY_BLOCKED -> Text("Profile or device policy blocks APK installation. Review is available; installation is not.")
-                                InstallAccess.OWN_PROTECTION -> {
-                                    Text("Spaces blocks APK installs in this work profile until you allow one. The block returns after this install, or after about 10 minutes.")
-                                    TextButton(onClick={openInstallWindow()},enabled=!importBusy) { Text("Allow this install") }
-                                }
-                                InstallAccess.PERMISSION_REQUIRED -> {
-                                    Text("Installation permission is not granted. You can review without granting it.")
-                                    TextButton(onClick={
-                                        try {
-                                            check(importer.access() == InstallAccess.PERMISSION_REQUIRED)
-                                            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:"+packageName)))
-                                        } catch (_: RuntimeException) { notice="Android installation settings unavailable." }
-                                    },enabled=!importBusy) { Text("Open Android installation settings") }
-                                }
-                                InstallAccess.ALLOWED -> Text("Android allows installation requests. Confirmation is still required.")
-                                else -> Text("Installation authorization unavailable.")
-                            }
-                        }},
-                        confirmButton={TextButton(onClick={handOff(review,expected)},enabled=!importBusy && installAccess == InstallAccess.ALLOWED && ImportIntegrity.acceptsDigest(expected,review.receipt.sha256)){Text("Continue to Android")}},
-                        dismissButton={TextButton(onClick={cancelImport(review)},enabled=!importBusy){Text("Cancel")}})
+                val green = MaterialTheme.colorScheme.primary
+                val plain = MaterialTheme.colorScheme.onSurface
+                when (val target = sheetFor) {
+                    is AppEntry -> ActionSheet(target.label, if (target.suspended) "Frozen, with its data kept" else "Its own account and data, apart from Personal", { AppTile(target.pkg, 86.dp, target.suspended) }, listOfNotNull(
+                        if (target.suspended) null else SheetAction(Glyphs.open, "Open", null, green) { openApp(target.pkg, target.label) },
+                        SheetAction(Glyphs.freeze, if (target.suspended) "Thaw" else "Freeze", if (target.suspended) "Lets it run and notify again" else "No running, no notifications, data kept", SpacesColors.ice) { freeze(target) },
+                        SheetAction(Glyphs.info, "App info", null, plain) { appInfo(target.pkg) },
+                        SheetAction(Glyphs.remove, "Remove from Work", "Erases its data in Work. Android asks first.", MaterialTheme.colorScheme.error) { remove(target) })) { sheetFor = null }
+                    is PersonalApp -> ActionSheet(target.label, when (target.copy) {
+                        CopyState.IN_WORK -> "Also in Work, with a separate account and data"
+                        CopyState.SPLIT -> "It comes in parts, so Spaces can’t copy it yet"
+                        else -> "Only in Personal"
+                    }, { AppTile(target.pkg, 86.dp) }, listOfNotNull(
+                        SheetAction(Glyphs.open, "Open", null, green) { openApp(target.pkg, target.label) },
+                        SheetAction(Glyphs.info, "App info", null, plain) { appInfo(target.pkg) },
+                        if (target.copy == CopyState.SPLIT || target.copy == CopyState.UNAVAILABLE) null
+                        else SheetAction(Glyphs.save, "Save the app file", "The app only, not your data", plain) { saveFile(target) })) { sheetFor = null }
+                    Unit -> ActionSheet("Add an app", "It gets its own account and data in Work", null, listOf(
+                        SheetAction(Glyphs.copy, "Copy from Personal", "Pick one of the apps you already have", green, ::openOther),
+                        SheetAction(Glyphs.file, "Install from a file", "Choose an APK you trust", plain, ::pickFile))) { sheetFor = null }
                 }
-                if (showExport) AlertDialog(onDismissRequest={showExport=false},title={Text("Export installed app APK")},text={
-                    Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState())) {
-                        Text("Select a non-system, single-APK app. Only its original APK is copied, not its data or accounts. Split apps are excluded. Your selected file destination may be shared or cloud-backed; use a trusted local destination.")
-                        if(exportCatalog.isEmpty()) Text("No eligible readable single-APK apps found.")
-                        exportCatalog.forEach { app ->
-                            TextButton(onClick={
-                                exportSelection=app;showExport=false
-                                try { saveApk.launch("${app.pkg}-${app.version}.apk") }
-                                catch (_: RuntimeException) { exportSelection=null;notice="Android file picker unavailable." }
-                            }) { Column { Text(app.label);Text("${app.pkg} · ${app.bytes} bytes",style=MaterialTheme.typography.bodySmall) } }
-                        }
-                    }
-                },confirmButton={TextButton(onClick={showExport=false}){Text("Close")}})
-                if (confirm) AlertDialog(onDismissRequest={confirm=false}, title={Text("Create a work profile?")}, text={Text("Spaces will become administrator of a new work profile only. Android will ask for consent. Its screens mention an IT admin; here, that is Spaces on this phone. Removing a profile can erase its app data; this app does not remove existing profiles.")}, confirmButton={TextButton(onClick={confirm=false; try { val request=engine.provisionIntent(); if(request!=null) provision.launch(request) else notice="Provisioning is no longer available." } catch (_: RuntimeException) { notice="Android could not start provisioning." }}) { Text("Continue in Android") }}, dismissButton={TextButton(onClick={confirm=false}){Text("Cancel")}})
-                target?.let { app -> AlertDialog(onDismissRequest={target=null},title={Text(if(app.suspended) "Thaw ${app.label}?" else "Freeze ${app.label}?")},text={Text(if(app.suspended) "Allow the app to run again." else "Suspension can interrupt notifications and background work. App data is retained by Android.")},confirmButton={TextButton(onClick={target=null;runAction { engine.suspend(app.pkg,!app.suspended) }}){Text("Confirm")}},dismissButton={TextButton(onClick={target=null}){Text("Cancel")}}) }
-                val build = remember { packageManager.getPackageInfo(packageName, 0) }
-                if(showHelp) AlertDialog(onDismissRequest={showHelp=false},title={Text("Support & About")},text={Column(Modifier.verticalScroll(rememberScrollState())) { Text("Spaces ${build.versionName} · build ${build.longVersionCode}\nDevelopment preview. No cloud, analytics or remote control. Work profile support varies by device. If setup fails, check Android settings; do not remove an existing profile to force setup.\nApache-2.0 · Source and issue reporting: github.com/GoreeCloud/spaces") }},confirmButton={TextButton(onClick={showHelp=false}){Text("Close")}})
             }
         }
+    }
+
+    private companion object {
+        const val APK = "application/vnd.android.package-archive"
+        const val SOURCE = "https://github.com/GoreeCloud/spaces"
+        const val RESULT_UNSURE = Activity.RESULT_FIRST_USER
+        val WORK_WINDOW = WindowColor.rgb(0x26, 0x31, 0x3F)
     }
 }

@@ -49,17 +49,30 @@ class SpacesColorsTest {
         for ((name, color) in roles(ours)) assertTrue("$name is still Material's default", color != defaults[name])
     }
 
-    private fun windowBackground(folder: String): String =
-        Regex("""name="spaces_window">(#\w{6})<""").find(File("src/main/res/$folder/spaces_window.xml").readText())!!.groupValues[1]
+    private fun windowBackground(folder: String, name: String = "spaces_window"): String =
+        Regex("""name="$name">(#\w{6})<""").find(File("src/main/res/$folder/spaces_window.xml").readText())!!.groupValues[1]
 
     private fun hex(color: Color) = "#%06X".format(color.toArgb() and 0xFFFFFF)
 
     @Test fun lightTextIsReadable() = readable(SpacesColors.light)
     @Test fun darkTextIsReadable() = readable(SpacesColors.dark)
+    @Test fun workTextIsReadable() {
+        val c = SpacesColors.work
+        readable(c)
+        assertTrue(contrast(c.onSurfaceVariant, c.surfaceContainerLow) >= 4.5)
+        for (page in listOf(c.background, c.surfaceContainerLow)) assertTrue(contrast(SpacesColors.ice, page) >= 4.5)
+    }
+    @Test fun fixedPairsAreReadable() {
+        for ((ink, back) in listOf(SpacesColors.onIce to SpacesColors.ice, SpacesColors.onGreen to SpacesColors.green, SpacesColors.ink to Color.White,
+            SpacesColors.onSlateSoft to SpacesColors.deepSlate, SpacesColors.onSlateSoft to SpacesColors.slate))
+            assertTrue("${contrast(ink, back)}", contrast(ink, back) >= 4.5)
+    }
+    @Test fun workHasNoMaterialDefaults() = noDefaults(SpacesColors.work, darkColorScheme())
     @Test fun lightHasNoMaterialDefaults() = noDefaults(SpacesColors.light, lightColorScheme())
     @Test fun darkHasNoMaterialDefaults() = noDefaults(SpacesColors.dark, darkColorScheme())
     @Test fun windowMatchesThePage() {
         assertEquals(hex(SpacesColors.light.background), windowBackground("values"))
         assertEquals(hex(SpacesColors.dark.background), windowBackground("values-night"))
+        assertEquals(hex(SpacesColors.work.background), windowBackground("values", "spaces_window_work"))
     }
 }

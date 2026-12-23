@@ -9,8 +9,8 @@ android {
         applicationId = "com.goreecloud.spaces"
         minSdk = 30
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.1.0-dev.6"
+        versionCode = 7
+        versionName = "0.1.0-dev.7"
         testInstrumentationRunner = "com.goreecloud.spaces.ImportQaRunner"
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
@@ -37,8 +37,8 @@ abstract class GenerateImportQaAssets : DefaultTask() {
     }
 }
 val copyImportQaFixture = tasks.register<GenerateImportQaAssets>("copyImportQaFixture") {
-    dependsOn(":qa-fixture:assembleDebug")
-    fixture.set(project(":qa-fixture").layout.buildDirectory.file("outputs/apk/debug/qa-fixture-debug.apk"))
+    dependsOn(":qa-fixture:assembleBaseDebug")
+    fixture.set(project(":qa-fixture").layout.buildDirectory.file("outputs/apk/base/debug/qa-fixture-base-debug.apk"))
     outputDirectory.set(layout.buildDirectory.dir("generated/importQaAssets"))
 }
 androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
