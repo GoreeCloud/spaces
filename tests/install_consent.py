@@ -218,13 +218,14 @@ def jobs():
     return [l.strip()[:160] for l in lines if l.strip().startswith("JOB ") and "InstallWindowJob" in l]
 
 def restart(user, sudden):
-    if sudden:
-        adb("reboot")
-    else:
-        adb("shell", "svc", "power", "reboot")
+    before = boot_count()
+    assert before > 0, "Android did not report its boot counter"
+    # A restart cuts off the command that asked for it, so Android's boot counter decides.
+    command = ["reboot"] if sudden else ["shell", "svc", "power", "reboot"]
+    subprocess.run(["adb", "-s", SERIAL, *command], timeout=60, check=False)
     time.sleep(20)
     subprocess.check_call(["adb", "-s", SERIAL, "wait-for-device"], timeout=180)
-    until(boot_done, "restart finished", timeout=240)
+    until(lambda: boot_done() and boot_count() > before, "restart finished", timeout=240)
     adb("shell", "am", "start-user", "-w", user)
     adb("shell", "input", "keyevent", "82")
 
@@ -233,6 +234,12 @@ def record(user):
     result = subprocess.run(["adb", "-s", SERIAL, "shell", "run-as", PKG, "--user", user, "cat", "shared_prefs/install-window.xml"],
                             text=True, capture_output=True, timeout=45, check=False)
     return re.findall(r'name="opened-at" value="(\d+)"', result.stdout) or result.stdout.strip()[-120:] or result.stderr.strip()[-160:]
+
+def boot_count():
+    try:
+        return int(adb("shell", "settings", "get", "global", "boot_count"))
+    except (subprocess.SubprocessError, ValueError):
+        return -1
 
 def boot_done():
     try:
