@@ -38,6 +38,16 @@ def start(user, activity):
     adb("shell", "am", "force-stop", "--user", user, activity.split("/")[0])
     adb("shell", "am", "start", "-W", "--user", user, "-n", activity)
 
+def wait_out_system_ui(nodes):
+    """A slow emulator can stall after a restart. Only System UI is excused, never Spaces."""
+    if not any(n.get("text") == "System UI isn't responding" for n in nodes):
+        return
+    waits = [n for n in nodes if n.get("text") == "Wait"]
+    if len(waits) == 1:
+        points = [int(x) for x in re.findall(r"\d+", waits[0].get("bounds", ""))]
+        adb("shell", "input", "tap", str((points[0]+points[2])//2), str((points[1]+points[3])//2))
+        print("Emulator: waited for a stalled System UI", flush=True)
+
 def wait_text(expected, timeout=70):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
@@ -48,10 +58,43 @@ def wait_text(expected, timeout=70):
             if any(expected in text for text in texts):
                 print("Verified UI:", expected, flush=True)
                 return
+            wait_out_system_ui(list(tree.iter("node")))
         except (subprocess.SubprocessError, ET.ParseError):
             pass
         time.sleep(2)
     raise AssertionError("Expected UI not observed: " + expected)
+
+def overlay_visible():
+    """Whether Android shows the fixture's overlay, or None when it does not exist."""
+    blocks = re.split(r"(?=^  Window #\d+ )", adb("shell", "dumpsys", "window", "windows"), flags=re.M)
+    own = [b for b in blocks if "SpacesQaOverlay" in b.split("\n", 1)[0]]
+    if len(own) != 1:
+        return None
+    return re.search(r"isVisible=(\w+)", own[0]).group(1) == "true"
+
+def wait_overlay(expected, what, timeout=30):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if overlay_visible() is expected:
+            print("Verified:", what, flush=True)
+            return
+        time.sleep(1)
+    raise AssertionError("Not observed: " + what + ", last state " + repr(overlay_visible()))
+
+def check_overlay_hidden():
+    """Another app must not be able to draw over Spaces. The home screen is the control."""
+    adb("shell", "input", "keyevent", "HOME")
+    adb("shell", "appops", "set", "--user", "0", FIXTURE, "SYSTEM_ALERT_WINDOW", "allow")
+    adb("shell", "am", "start", "-W", "--user", "0", "-n", FIXTURE + "/.OverlayActivity")
+    adb("shell", "input", "keyevent", "HOME")
+    wait_overlay(True, "the test overlay shows over the home screen")
+    adb("shell", "am", "start", "-W", "--user", "0", "-n", ACTIVITY)
+    wait_text("Personal environment")
+    wait_overlay(False, "Spaces hides the overlay")
+    adb("shell", "input", "keyevent", "HOME")
+    wait_overlay(True, "the overlay is back after leaving Spaces")
+    adb("shell", "am", "force-stop", "--user", "0", FIXTURE)
+    adb("shell", "appops", "set", "--user", "0", FIXTURE, "SYSTEM_ALERT_WINDOW", "default")
 
 def main():
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("SPACES_DISPOSABLE_QA") != "yes":
@@ -117,6 +160,7 @@ def main():
     start(user, COUNTER)
     wait_text("QA counter: 2")
     print("Verified separate counters and owned-work freeze/thaw with data retained.", flush=True)
+    check_overlay_hidden()
     # Temporary permission applies only to this disposable work-profile fixture.
     test_apk = "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
     adb("install", "--user", user, "-t", test_apk)

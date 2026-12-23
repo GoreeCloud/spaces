@@ -1,7 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
   <application android:label="Spaces QA Fixture" android:allowBackup="false" android:fullBackupContent="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
     <activity android:name=".CounterActivity" android:exported="true">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
     </activity>
+    <!-- Only the test shell can start it. -->
+    <activity android:name=".OverlayActivity" android:exported="true" android:permission="android.permission.DUMP"/>
   </application>
 </manifest>
