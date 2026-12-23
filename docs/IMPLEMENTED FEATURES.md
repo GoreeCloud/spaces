@@ -8,7 +8,7 @@ Everything here exists in the source. The "Tested" column says how far each one 
 | Detect who owns the profile | Emulator and unit tests | Profiles managed by a real employer or school |
 | Open the work copy of Spaces | Emulator | Paused or locked work profiles |
 | Separate app data in each profile | Emulator, with a counter app kept in both profiles | Real third-party apps |
-| Freeze and thaw apps | Emulator, with one tap and an undo, checked against Android's own record, including that data is kept | Restarts |
+| Freeze and thaw apps | Emulator, with one tap, checked against Android's own record, including that data is kept | Undo, restarts |
 | Copy an app from Personal to Work | Emulator: canceled once and installed once, the original kept, the temporary file deleted, anyone else refused | Apps larger than a few megabytes |
 | See which personal apps are also in Work | Emulator, with five made-up apps, filters and search | Phones with many apps |
 | Remove an app from Work | Emulator, through Android's own question | Apps with their own admin rights |
