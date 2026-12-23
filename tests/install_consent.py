@@ -181,25 +181,52 @@ def run():
     assert not installed("0"), "The app also appeared on the personal side"
     print("Verified: installed in the work profile only.", flush=True)
 
-    # Leave the review open, restart the phone, and let the scheduled job put the block back.
+    # Lose power right after allowing. Android may not have saved everything, so either state is
+    # possible. Spaces must report the one Android enforces, and must be able to block again.
     pick_apk()
     allow(user)
-    adb("reboot")
-    time.sleep(10)
-    subprocess.check_call(["adb", "-s", SERIAL, "wait-for-device"], timeout=180)
-    until(lambda: boot_done(), "restart finished", timeout=240)
-    adb("shell", "am", "start-user", "-w", user)
-    jobs = adb("shell", "dumpsys", "jobscheduler", PKG)
-    print("After restart: blocked =", blocked(user), "| record =", record(user), flush=True)
-    print("\n".join("After restart: " + l.strip()[:220] for l in jobs.splitlines() if "InstallWindowJob" in l), flush=True)
-    if not blocked(user):
-        until(lambda: PKG + "/.InstallWindowJob" in adb("shell", "dumpsys", "jobscheduler", PKG), "the job survived the restart")
-        print(adb("shell", "cmd", "jobscheduler", "run", "-f", "-u", user, PKG, JOB_ID), flush=True)
-    until(lambda: blocked(user), "blocked after the restart without opening Spaces")
+    restart(user, sudden=True)
+    was_blocked = blocked(user)
+    print("After power loss: blocked =", was_blocked, "| record =", record(user), "| jobs =", len(jobs()), flush=True)
     start_work(user)
-    wait_text("Choose APK")
-    assert not any("temporarily allowed" in label(n) for n in nodes_now()), "Spaces says installs are allowed, but Android blocks them"
-    print("Verified: Spaces and Android agree after the restart.", flush=True)
+    until(lambda: says_allowed() != blocked(user), "Spaces and Android agree after a power loss")
+    if not blocked(user):
+        click_text("Block APK installs now")
+    until(lambda: blocked(user), "blocked after a power loss")
+
+    # Restart normally. The scheduled job must survive and restore the block without opening Spaces.
+    pick_apk()
+    allow(user)
+    until(lambda: len(jobs()) > 0, "the re-block job is scheduled")
+    time.sleep(15)
+    restart(user, sudden=False)
+    print("After restart: blocked =", blocked(user), "| record =", record(user), "| jobs =", jobs(), flush=True)
+    assert not blocked(user), "Expected installs to still be allowed right after a normal restart"
+    until(lambda: len(jobs()) > 0, "the re-block job survived the restart")
+    print(adb("shell", "cmd", "jobscheduler", "run", "-f", "-u", user, PKG, JOB_ID), flush=True)
+    until(lambda: blocked(user), "the job restored the block without opening Spaces")
+    start_work(user)
+    until(lambda: not says_allowed(), "Spaces shows that installs are blocked")
+
+def says_allowed():
+    texts = [label(n) for n in nodes_now()]
+    assert not texts or "Choose APK" in texts or "Spaces" in texts, "Spaces is not on screen"
+    return any("temporarily allowed" in t for t in texts)
+
+def jobs():
+    lines = adb("shell", "dumpsys", "jobscheduler", PKG).splitlines()
+    return [l.strip()[:160] for l in lines if l.strip().startswith("JOB ") and "InstallWindowJob" in l]
+
+def restart(user, sudden):
+    if sudden:
+        adb("reboot")
+    else:
+        adb("shell", "svc", "power", "reboot")
+    time.sleep(20)
+    subprocess.check_call(["adb", "-s", SERIAL, "wait-for-device"], timeout=180)
+    until(boot_done, "restart finished", timeout=240)
+    adb("shell", "am", "start-user", "-w", user)
+    adb("shell", "input", "keyevent", "82")
 
 def record(user):
     """Spaces' own note of an open window. Readable because this is a debug build."""

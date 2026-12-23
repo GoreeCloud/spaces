@@ -60,10 +60,14 @@ internal class InstallWindow(private val context: Context) {
         } catch (_: RuntimeException) { false }
     }
 
-    /** Matches the record to the facts: closes an overdue window, or one whose block is already back. */
+    /**
+     * Matches the record to the facts: closes an overdue window, or one whose block is already back.
+     * After a sudden power loss Android can enforce the block without crediting it to Spaces, so this
+     * checks what Android enforces. Closing then makes Spaces the recorded owner again.
+     */
     fun reconcile(now: Long = System.currentTimeMillis()): Boolean = synchronized(LOCK) {
         val stale = isOpen() &&
-            (InstallWindowPolicy.expired(prefs.getLong(OPENED_AT, 0), now) || ownProtection())
+            (InstallWindowPolicy.expired(prefs.getLong(OPENED_AT, 0), now) || users.hasUserRestriction(RESTRICTION))
         if (stale) close() else true
     }
 
