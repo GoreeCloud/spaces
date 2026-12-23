@@ -77,13 +77,17 @@ def main():
     assert match, "Managed fixture not created"
     user = match.group(1)
     assert int(user) > 0
+    # A profile that Spaces is not part of must block setup.
+    start("0", ACTIVITY)
+    wait_text("Setup unavailable")
     adb("shell", "cmd", "package", "install-existing", "--user", user, PKG)
     result = adb("shell", "dpm", "set-profile-owner", "--user", user, ADMIN)
     assert "Success" in result, "Fixture owner not assigned"
     adb("shell", "am", "start-user", "-w", user)
     adb("shell", "am", "force-stop", "--user", "0", PKG)
     adb("shell", "am", "start", "-W", "--user", "0", "-n", ACTIVITY)
-    wait_text("Setup unavailable")
+    wait_text("Spaces is also in your work profile")
+    assert not any(n.get("text") == "Set up work profile" for n in dump_nodes()), "Setup offered twice"
     adb("shell", "am", "start", "-W", "--user", user, "-n", ACTIVITY)
     wait_text("Spaces is the profile owner")
     wait_text("Choose APK")

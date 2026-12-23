@@ -76,7 +76,8 @@ def accept():
         if texts and texts != (seen[-1] if seen else None):
             seen.append(texts)
             print("Setup step:", texts, flush=True)
-        if PKG in packages and any("Android returned success" in t for t in texts):
+        if PKG in packages and any("Spaces is also in your work profile" in t for t in texts):
+            print("Setup result message shown:", any("Android finished setup" in t for t in texts), flush=True)
             break
         if SETUP_PACKAGE in packages:
             forward = [n for n in nodes if (n.get("text") or "").strip().casefold() in FORWARD and n.get("enabled") == "true"]
@@ -85,6 +86,10 @@ def accept():
         time.sleep(3)
     else:
         raise AssertionError("Android's setup did not finish. Last screen: " + repr(seen[-1:]))
+    # Disposable emulator only: how Android ended the setup screens.
+    log = adb("logcat", "-d", "-v", "brief", "-s", "ActivityTaskManager:I", "ManagedProvisioning:V", "ActivityManager:I")
+    lines = [l for l in log.splitlines() if PKG in l or re.search(r"result|finish", l, re.I)]
+    print("\n".join("Setup log: " + l[:300] for l in lines[-40:]), flush=True)
     created = [u for u in users() if u != "0"]
     assert len(created) == 1, "Expected one new profile, found " + repr(created)
     owners = adb("shell", "dpm", "list-owners")
@@ -105,8 +110,9 @@ def main():
     # A second request must be refused now that a profile exists.
     adb("shell", "am", "force-stop", "--user", "0", PKG)
     adb("shell", "am", "start", "-W", "--user", "0", "-n", ACTIVITY)
-    wait_text("Setup unavailable")
-    adb("shell", "am", "start", "-W", "--user", user, "-n", ACTIVITY)
+    wait_text("Spaces is also in your work profile")
+    assert not any(n.get("text") == "Set up work profile" for n in dump_nodes()), "Setup offered twice"
+    click_text("Open work Spaces")
     wait_text("Spaces is the profile owner")
     print("Verified: Android's consent screens create a profile that Spaces owns.", flush=True)
 

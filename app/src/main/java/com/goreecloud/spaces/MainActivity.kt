@@ -28,7 +28,7 @@ class MainActivity : ComponentActivity() {
     private var state by mutableStateOf<ProfileState?>(null)
     private var notice by mutableStateOf("")
     private val provision = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        notice = if (it.resultCode == Activity.RESULT_OK) "Android returned success. Refresh and open the work instance to verify ownership."
+        notice = if (it.resultCode == Activity.RESULT_OK) "Android finished setup."
         else "Provisioning canceled or not completed. Check Android settings for any partially created profile."
         refresh()
     }
@@ -201,9 +201,14 @@ class MainActivity : ComponentActivity() {
                         }
                         if (busy || importBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
                         if (current?.role == SpaceRole.PERSONAL) {
-                            Text("Create a separate Android work profile for independent app data. Android controls availability and consent.")
-                            Button(onClick={confirm=true}, enabled=current.provision && !busy) { Text("Set up work profile") }
-                            if (!current.provision) Text("Setup unavailable: Android policy or another visible profile prevents safe provisioning.")
+                            if (current.canOpenOther) {
+                                Text("Spaces is also in your work profile. Open it there to manage that profile's apps.")
+                                Button(onClick={try { engine.openOther() } catch (_: RuntimeException) { notice="Spaces could not be opened there. Use the Work tab in your app drawer." }}) { Text("Open work Spaces") }
+                            } else {
+                                Text("Create a separate Android work profile for independent app data. Android controls availability and consent.")
+                                Button(onClick={confirm=true}, enabled=current.provision && !busy) { Text("Set up work profile") }
+                                if (!current.provision) Text("Setup unavailable: Android policy or another visible profile prevents safe provisioning.")
+                            }
                             OutlinedButton(onClick={
                                 exporting=true
                                 scope.launch {
@@ -212,7 +217,6 @@ class MainActivity : ComponentActivity() {
                                 }
                             }, enabled=!exporting && !busy) { Text("Export an app APK") }
                             if (exporting) LinearProgressIndicator(Modifier.fillMaxWidth())
-                            if (current.canOpenOther) OutlinedButton(onClick={try { engine.openOther() } catch (_: RuntimeException) { notice="Work instance cannot be opened. Use the system app drawer." }}) { Text("Open other Spaces instance") }
                         } else if (current?.role == SpaceRole.OWNED_WORK) {
                             Text("Install an APK you trust into this work profile. Android verifies and confirms installation; app data is not copied.")
                             Button(onClick={
@@ -291,7 +295,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 },confirmButton={TextButton(onClick={showExport=false}){Text("Close")}})
-                if (confirm) AlertDialog(onDismissRequest={confirm=false}, title={Text("Create a work profile?")}, text={Text("Spaces will become administrator of a new work profile only. Android will ask for consent. Removing a profile can erase its app data; this app does not remove existing profiles.")}, confirmButton={TextButton(onClick={confirm=false; try { val request=engine.provisionIntent(); if(request!=null) provision.launch(request) else notice="Provisioning is no longer available." } catch (_: RuntimeException) { notice="Android could not start provisioning." }}) { Text("Continue in Android") }}, dismissButton={TextButton(onClick={confirm=false}){Text("Cancel")}})
+                if (confirm) AlertDialog(onDismissRequest={confirm=false}, title={Text("Create a work profile?")}, text={Text("Spaces will become administrator of a new work profile only. Android will ask for consent. Its screens mention an IT admin; here, that is Spaces on this phone. Removing a profile can erase its app data; this app does not remove existing profiles.")}, confirmButton={TextButton(onClick={confirm=false; try { val request=engine.provisionIntent(); if(request!=null) provision.launch(request) else notice="Provisioning is no longer available." } catch (_: RuntimeException) { notice="Android could not start provisioning." }}) { Text("Continue in Android") }}, dismissButton={TextButton(onClick={confirm=false}){Text("Cancel")}})
                 target?.let { app -> AlertDialog(onDismissRequest={target=null},title={Text(if(app.suspended) "Thaw ${app.label}?" else "Freeze ${app.label}?")},text={Text(if(app.suspended) "Allow the app to run again." else "Suspension can interrupt notifications and background work. App data is retained by Android.")},confirmButton={TextButton(onClick={target=null;runAction { engine.suspend(app.pkg,!app.suspended) }}){Text("Confirm")}},dismissButton={TextButton(onClick={target=null}){Text("Cancel")}}) }
                 val build = remember { packageManager.getPackageInfo(packageName, 0) }
                 if(showHelp) AlertDialog(onDismissRequest={showHelp=false},title={Text("Support & About")},text={Column(Modifier.verticalScroll(rememberScrollState())) { Text("Spaces ${build.versionName} · build ${build.longVersionCode}\nDevelopment preview. No cloud, analytics or remote control. Work profile support varies by device. If setup fails, check Android settings; do not remove an existing profile to force setup.\nApache-2.0 · Source and issue reporting: github.com/GoreeCloud/spaces") }},confirmButton={TextButton(onClick={showHelp=false}){Text("Close")}})
