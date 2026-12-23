@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.net.Uri
+import androidx.core.content.FileProvider
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -40,7 +41,36 @@ internal object BoundedApkCopy {
     }
 }
 
+/** A checked copy of one app's file, waiting for Work to take it. */
+internal class OutgoingCopy(val app: ExportApp, val file: File, val uri: Uri)
+
 internal class ApkExport(private val context: Context) {
+    private val outgoing = File(context.cacheDir, "outgoing-apks")
+    fun stage(pkg: String): OutgoingCopy {
+        check(context.role() == SpaceRole.PERSONAL)
+        val info = eligible().single { it.packageName == pkg }
+        val selection = checkNotNull(inspect(info))
+        check(outgoing.isDirectory || outgoing.mkdirs())
+        val file = File.createTempFile("spaces-", ".apk", outgoing)
+        try {
+            val receipt = File(info.sourceDir).inputStream().use { i -> file.outputStream().use { o -> BoundedApkCopy.copy(i, o, selection.bytes) } }
+            check(eligible().singleOrNull { it.packageName == pkg }?.let { inspect(it) } == selection) { "App changed while copying" }
+            file.inputStream().use { BoundedApkCopy.verify(it, receipt) }
+            return OutgoingCopy(selection, file, FileProvider.getUriForFile(context, context.packageName + ".reviewed", file))
+        } catch (e: Exception) {
+            file.delete()
+            throw e
+        }
+    }
+    fun discard(copy: OutgoingCopy) {
+        context.revokeUriPermission(copy.uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        copy.file.delete()
+    }
+    /** Clears copies left behind by a crash. */
+    fun expire() {
+        val cutoff = System.currentTimeMillis() - 24L * 60 * 60 * 1000
+        outgoing.listFiles()?.filter { it.isFile && it.lastModified() < cutoff }?.forEach { it.delete() }
+    }
     private val pm = context.packageManager
     private fun eligible(): List<ApplicationInfo> {
         if (context.role() != SpaceRole.PERSONAL) return emptyList()

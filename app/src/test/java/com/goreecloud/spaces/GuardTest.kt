@@ -26,11 +26,17 @@ class GuardTest {
   assertFalse(Guard.canSuspend(SpaceRole.OTHER_WORK,"own","com.example.app",false,true))
  }
  @Test fun installExistingRequiresAffiliationAndOwnership() {
-  assertTrue(Guard.canInstallExisting(SpaceRole.OWNED_WORK,true,"com.goreecloud.spaces","com.example.app"))
-  assertFalse(Guard.canInstallExisting(SpaceRole.OWNED_WORK,false,"com.goreecloud.spaces","com.example.app"))
-  assertFalse(Guard.canInstallExisting(SpaceRole.PERSONAL,true,"com.goreecloud.spaces","com.example.app"))
-  assertFalse(Guard.canInstallExisting(SpaceRole.OTHER_WORK,true,"com.goreecloud.spaces","com.example.app"))
-  assertFalse(Guard.canInstallExisting(SpaceRole.OWNED_WORK,true,"com.goreecloud.spaces","com.goreecloud.spaces"))
+  val own="com.goreecloud.spaces"
+  assertTrue(Guard.canReceiveCopy(SpaceRole.OWNED_WORK,"content","0@$own.reviewed",own))
+  assertFalse(Guard.canReceiveCopy(SpaceRole.PERSONAL,"content","0@$own.reviewed",own))
+  assertFalse(Guard.canReceiveCopy(SpaceRole.OTHER_WORK,"content","0@$own.reviewed",own))
+  assertFalse(Guard.canReceiveCopy(SpaceRole.OWNED_WORK,"file","0@$own.reviewed",own))
+  for (bad in listOf(null,"","$own.reviewed","x@$own.reviewed","0@$own.reviewed.evil","0@evil.$own.reviewed","0@com-goreecloud-spaces.reviewed","0@0@$own.reviewed","0@media"))
+   assertFalse(Guard.canReceiveCopy(SpaceRole.OWNED_WORK,"content",bad,own))
+  assertEquals(CopyState.IN_WORK,Guard.copyState(true,true,false))
+  assertEquals(CopyState.SPLIT,Guard.copyState(false,true,true))
+  assertEquals(CopyState.READY,Guard.copyState(false,false,true))
+  assertEquals(CopyState.UNAVAILABLE,Guard.copyState(false,false,false))
  }
  @Test fun importRequiresOwnedProfilePermissionAndContentUri() {
   assertTrue(Guard.canImportApk(SpaceRole.OWNED_WORK,true,"content"))

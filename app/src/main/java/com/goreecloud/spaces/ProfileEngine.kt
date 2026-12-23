@@ -1,15 +1,21 @@
 package com.goreecloud.spaces
 
 import android.app.admin.DevicePolicyManager
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.CrossProfileApps
+import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.UserManager
 
+internal enum class CopyState { IN_WORK, READY, SPLIT, UNAVAILABLE }
+internal data class PersonalApp(val pkg: String, val label: String, val copy: CopyState)
 internal data class AppEntry(val pkg: String, val label: String, val suspended: Boolean)
-internal data class ProfileState(val role: SpaceRole, val provision: Boolean, val canOpenOther: Boolean, val affiliatedInstall: Boolean, val apps: List<AppEntry>)
+internal data class ProfileState(val role: SpaceRole, val provision: Boolean, val canOpenOther: Boolean, val apps: List<AppEntry>, val personal: List<PersonalApp>)
 internal class ProfileEngine(private val context: Context) {
     private val pm = context.packageManager
     private val dpm = context.policy()
@@ -19,6 +25,17 @@ internal class ProfileEngine(private val context: Context) {
             .map { it.activityInfo.applicationInfo }.distinctBy { it.packageName }
             .filter { Guard.canSuspend(context.role(), context.packageName, it.packageName,
                 it.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0, true) }
+    /** Apps the person installed. Those that came with the phone cannot be copied and are left out. */
+    private fun personal(): List<PersonalApp> {
+        val inWork = cross.targetUserProfiles.singleOrNull()?.let { user ->
+            context.getSystemService(LauncherApps::class.java).getActivityList(null, user).map { it.applicationInfo.packageName }.toSet()
+        }.orEmpty()
+        return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            .map { it.activityInfo.applicationInfo }.distinctBy { it.packageName }
+            .filter { it.packageName != context.packageName && it.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0 }
+            .map { PersonalApp(it.packageName, it.loadLabel(pm).toString(), Guard.copyState(it.packageName in inWork, !it.splitSourceDirs.isNullOrEmpty(), java.io.File(it.sourceDir).let { f -> f.canRead() && f.length() in 1..BoundedApkCopy.MAX_BYTES })) }
+            .sortedBy { it.label.lowercase() }
+    }
     fun snapshot(): ProfileState {
         val role = context.role()
         val profiles = context.getSystemService(UserManager::class.java).userProfiles
@@ -27,14 +44,15 @@ internal class ProfileEngine(private val context: Context) {
         val apps = if (role == SpaceRole.OWNED_WORK) eligible().map {
             AppEntry(it.packageName, it.loadLabel(pm).toString(), dpm.isPackageSuspended(context.admin(), it.packageName))
         }.sortedBy { it.label.lowercase() } else emptyList()
-        return ProfileState(role, provision, role == SpaceRole.PERSONAL && cross.targetUserProfiles.size == 1, role == SpaceRole.OWNED_WORK && dpm.isAffiliatedUser, apps)
+        val other = role == SpaceRole.PERSONAL && cross.targetUserProfiles.size == 1
+        return ProfileState(role, provision, other, apps, if (role == SpaceRole.PERSONAL) personal() else emptyList())
     }
     fun provisionIntent(): Intent? = if (snapshot().provision)
         Intent(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE)
             .putExtra(DevicePolicyManager.EXTRA_PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME, context.admin())
         else null
     fun openOther() {
-        check(context.role() == SpaceRole.PERSONAL)
+        check(context.role() != SpaceRole.OTHER_WORK)
         val user = cross.targetUserProfiles.single()
         cross.startMainActivity(android.content.ComponentName(context, MainActivity::class.java), user)
     }
@@ -43,8 +61,23 @@ internal class ProfileEngine(private val context: Context) {
         val failed = dpm.setPackagesSuspended(context.admin(), arrayOf(pkg), value)
         return failed.isEmpty() && dpm.isPackageSuspended(context.admin(), pkg) == value
     }
-    fun installExisting(pkg: String): Boolean {
-        check(Guard.canInstallExisting(context.role(), dpm.isAffiliatedUser, context.packageName, pkg))
-        return dpm.installExistingPackage(context.admin(), pkg)
+    /** Lets this phone's personal Spaces, and only Spaces, hand an app file to Work. Android carries it across. */
+    fun allowCopies() {
+        if (context.role() != SpaceRole.OWNED_WORK) return
+        val filter = IntentFilter(ACTION_COPY).apply { addCategory(Intent.CATEGORY_DEFAULT); addDataType(APK) }
+        dpm.clearCrossProfileIntentFilters(context.admin())
+        dpm.addCrossProfileIntentFilter(context.admin(), filter, DevicePolicyManager.FLAG_PARENT_CAN_ACCESS_MANAGED)
+    }
+    /** Android's own forwarder is named explicitly, so no other app can offer to take the file. */
+    fun copyIntent(file: Uri): Intent {
+        check(context.role() == SpaceRole.PERSONAL && file.scheme == "content")
+        val request = Intent(ACTION_COPY).addCategory(Intent.CATEGORY_DEFAULT).setDataAndType(file, APK)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri("", file) }
+        val forwarder = pm.queryIntentActivities(request, PackageManager.MATCH_DEFAULT_ONLY).map { it.activityInfo }.single { it.packageName == "android" }
+        return request.setClassName(forwarder.packageName, forwarder.name)
+    }
+    companion object {
+        const val ACTION_COPY = "com.goreecloud.spaces.action.COPY_TO_WORK"
+        private const val APK = "application/vnd.android.package-archive"
     }
 }

@@ -45,10 +45,8 @@ def wait_focus(user, timeout=40):
 def request_setup():
     adb("shell", "am", "force-stop", "--user", "0", PKG)
     adb("shell", "am", "start", "-W", "--user", "0", "-n", ACTIVITY)
-    wait_text("Personal environment")
-    click_text("Set up work profile")
-    wait_text("Create a work profile?")
-    click_text("Continue in Android")
+    wait_text("mention an IT admin")
+    click_text("Set up Work")
     end = time.monotonic() + 90
     while time.monotonic() < end:
         packages, texts, _ = screen()
@@ -64,7 +62,7 @@ def decline():
     end = time.monotonic() + 60
     while time.monotonic() < end:
         packages, texts, nodes = screen()
-        if PKG in packages and any("Provisioning canceled" in t for t in texts):
+        if PKG in packages and any("Setup didn’t finish" in t for t in texts):
             break
         if SETUP_PACKAGE in packages:
             confirm = [n for n in nodes if (n.get("text") or "").casefold() in ("cancel", "yes", "stop", "exit")]
@@ -87,8 +85,8 @@ def accept():
         if texts and texts != (seen[-1] if seen else None):
             seen.append(texts)
             print("Setup step:", texts, flush=True)
-        if PKG in packages and any("Spaces is also in your work profile" in t for t in texts):
-            print("Setup result message shown:", any("Android finished setup" in t for t in texts), flush=True)
+        if PKG in packages and any("Also in Work" in t for t in texts):
+            print("Setup result message shown:", any("Work is ready" in t for t in texts), flush=True)
             break
         if SETUP_PACKAGE in packages:
             forward = [n for n in nodes if (n.get("text") or "").strip().casefold() in FORWARD and n.get("enabled") == "true"]
@@ -141,9 +139,9 @@ def run():
     # A second request must be refused now that a profile exists.
     adb("shell", "am", "force-stop", "--user", "0", PKG)
     adb("shell", "am", "start", "-W", "--user", "0", "-n", ACTIVITY)
-    wait_text("Spaces is also in your work profile")
-    assert not any(n.get("text") == "Set up work profile" for n in dump_nodes()), "Setup offered twice"
-    click_text("Open work Spaces")
+    wait_text("Also in Work")
+    assert not any(n.get("text") == "Set up Work" for n in dump_nodes()), "Setup offered twice"
+    click_text("Work")
     # UI Automator cannot read this window after a real setup, and Android will not stop a profile
     # owner's process. Ownership is already proven above; profile_smoke.py reads the work screen.
     wait_focus(user)

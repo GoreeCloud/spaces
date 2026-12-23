@@ -11,7 +11,7 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 
-from profile_smoke import ACTIVITY, ADMIN, FIXTURE, PKG, SERIAL, adb, click_text, dump_nodes, wait_text
+from profile_smoke import ACTIVITY, ADMIN, FIXTURE, PKG, SERIAL, adb, click_label, click_text, dump_nodes, save_screen, wait_text
 
 FIXTURE_APK = "qa-fixture/build/outputs/apk/debug/qa-fixture-debug.apk"
 FILE_NAME = "spaces-qa.apk"
@@ -43,13 +43,13 @@ def until(check, what, timeout=60):
     raise AssertionError("Not observed: " + what)
 
 def scroll_to(expected, timeout=60):
-    """Scrolls the review dialog until a label is on screen, and returns it."""
+    """Scrolls the page until a label is on screen, and returns it."""
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         matches = [n for n in nodes_now() if expected in label(n)]
         if matches:
             return matches[0]
-        adb("shell", "input", "swipe", "540", "1120", "540", "860", "400")
+        adb("shell", "input", "swipe", "540", "1300", "540", "900", "400")
         time.sleep(1)
     raise AssertionError("Not found in the review: " + expected)
 
@@ -72,7 +72,8 @@ def installed(user):
     return ("package:" + FIXTURE) in adb("shell", "pm", "list", "packages", "--user", user).splitlines()
 
 def pick_apk():
-    click_text("Choose APK")
+    click_label("Add an app to Work")
+    click_text("Install from a file")
     end = time.monotonic() + 120
     seen = None
     while time.monotonic() < end:
@@ -81,8 +82,8 @@ def pick_apk():
         if texts and texts != seen:
             seen = texts
             print("Install step:", texts[:25], flush=True)
-        if any("Review APK before installing" in t for t in texts):
-            wait_text("Package: " + FIXTURE)
+        if "App file checked" in texts:
+            wait_text("Install Spaces QA Fixture in Work")
             return
         for target in (FILE_NAME, "Downloads", "Show roots"):
             matches = find(target, nodes)
@@ -94,7 +95,7 @@ def pick_apk():
 
 def grant_permission():
     """Android's own setting for Spaces. Needed once."""
-    tap(scroll_to("Open Android installation settings"))
+    click_text("Open Android settings")
     wait_text("Allow from this source")
     click_text("Allow from this source")
     time.sleep(2)
@@ -102,27 +103,39 @@ def grant_permission():
     end = time.monotonic() + 40
     while time.monotonic() < end:
         texts = [label(n) for n in nodes_now()]
-        if any("Review APK before installing" in t for t in texts):
+        if "Continue in Android" in texts:
             print("Review survived granting the permission.", flush=True)
             return
-        if "Choose APK" in texts:
+        if "Personal" in texts:
             raise AssertionError("Android closed Spaces when the permission was granted, and the review was lost")
         time.sleep(2)
     raise AssertionError("Spaces did not return after granting the permission")
 
 def allow(user):
     assert blocked(user), "Installs were not blocked before asking"
-    tap(scroll_to("Allow this install"))
+    click_text("Allow and continue")
     until(lambda: not blocked(user), "Android lifted the block after one tap")
 
-def to_installer():
-    scroll_to("Android allows installation requests")
-    click_text("Continue to Android")
+def read_details():
+    """The file's identity stays available, and a wrong checksum stops the install."""
+    tap(scroll_to("Show file details"))
+    scroll_to(FIXTURE)
+    save_screen("install-details")
+    tap(scroll_to("Expected SHA-256 (optional)"))
+    adb("shell", "input", "text", "0" * 64)
+    adb("shell", "input", "keyevent", "BACK")
+    until(lambda: any(label(n).startswith("This doesn") for n in nodes_now()), "a wrong checksum is reported")
+    button = [n for n in nodes_now() if label(n) == "Allow and continue" or any(label(c) == "Allow and continue" for c in n.iter("node"))]
+    assert any(n.get("enabled") == "false" for n in button), "A wrong checksum did not stop the install"
+    click_label("Cancel")
+    wait_text("No apps yet")
+
+def in_installer():
     wait_text("Do you want to install this app?")
 
 def start_work(user):
     adb("shell", "am", "start", "-W", "--user", user, "-n", ACTIVITY)
-    wait_text("Spaces is the profile owner")
+    wait_text("Personal")
 
 def shell_id():
     try:
@@ -160,26 +173,35 @@ def run():
     assert not installed(user) and not installed("0")
     start_work(user)
 
+    pick_apk()
+    read_details()
+    assert blocked(user), "Reading the details changed the block"
+
     # Cancel in Android's installer.
     pick_apk()
+    save_screen("install")
     allow(user)
     grant_permission()
-    to_installer()
+    click_text("Continue in Android")
+    in_installer()
     click_text("Cancel")
-    wait_text("Installation not confirmed")
+    wait_text("was not installed")
     until(lambda: blocked(user), "block restored after canceling")
     assert not installed(user), "Canceled install left the app behind"
 
     # Install for real.
     pick_apk()
     allow(user)
-    to_installer()
+    in_installer()
     click_text("Install")
-    wait_text("installed package version and signer match the review")
+    wait_text("Android installed the file you reviewed")
     until(lambda: blocked(user), "block restored after installing")
     assert installed(user), "Android does not list the installed app"
     assert not installed("0"), "The app also appeared on the personal side"
     print("Verified: installed in the work profile only.", flush=True)
+
+    remove(user)
+    copy(user)
 
     # Lose power right after allowing. Android may not have saved everything, so either state is
     # possible. Spaces must report the one Android enforces, and must be able to block again.
@@ -191,7 +213,7 @@ def run():
     start_work(user)
     until(lambda: says_allowed() != blocked(user), "Spaces and Android agree after a power loss")
     if not blocked(user):
-        click_text("Block APK installs now")
+        click_text("Block now")
     until(lambda: blocked(user), "blocked after a power loss")
 
     # Restart normally. The scheduled job must survive and restore the block without opening Spaces.
@@ -208,10 +230,49 @@ def run():
     start_work(user)
     until(lambda: not says_allowed(), "Spaces shows that installs are blocked")
 
+def remove(user):
+    """Removing an app from Work goes through Android's own question."""
+    click_text("Spaces QA Fixture")
+    click_text("Remove from Work")
+    wait_text("Do you want to uninstall this app")
+    click_text("OK")
+    until(lambda: not installed(user), "Android removed the app from Work")
+    wait_text("No apps yet")
+
+def copy(user):
+    """Personal hands one app to Work. Only Spaces may do that, and Android still asks."""
+    denied = subprocess.run(["adb", "-s", SERIAL, "shell", "am", "start", "--user", user, "-n", PKG + "/.ReceiveCopy",
+                             "-a", "com.goreecloud.spaces.action.COPY_TO_WORK", "-t", "application/vnd.android.package-archive", "-d", "content://0@" + PKG + ".reviewed/x"],
+                            text=True, capture_output=True, timeout=45, check=False)
+    assert "Permission Denial" in denied.stdout + denied.stderr, "Another caller could hand a file to Work"
+    print("Verified: Android refuses anyone else.", flush=True)
+    adb("install", "--user", "0", FIXTURE_APK)
+    adb("shell", "am", "force-stop", "--user", "0", PKG)
+    adb("shell", "am", "start", "-W", "--user", "0", "-n", ACTIVITY)
+    for finish in ("Cancel", "Install"):
+        click_label("Copy Spaces QA Fixture to Work")
+        wait_text("App file checked")
+        wait_text("Your account and data stay in Personal.")
+        save_screen("copy")
+        allow(user)
+        in_installer()
+        click_text(finish)
+        wait_text("was not copied" if finish == "Cancel" else "is in Work now.")
+        until(lambda: blocked(user), "block restored after copying: " + finish)
+        assert installed(user) == (finish == "Install"), "Unexpected result in Work"
+    wait_text("In Work")
+    assert installed("0"), "The original disappeared"
+    until(lambda: not leftovers(), "Personal deleted its temporary copy")
+    save_screen("personal-copied")
+    start_work(user)
+
+def leftovers():
+    return subprocess.run(["adb", "-s", SERIAL, "shell", "run-as", PKG, "ls", "cache/outgoing-apks"], text=True, capture_output=True, timeout=45, check=False).stdout.split()
+
 def says_allowed():
     texts = [label(n) for n in nodes_now()]
-    assert not texts or "Choose APK" in texts or "Spaces" in texts, "Spaces is not on screen"
-    return any("temporarily allowed" in t for t in texts)
+    assert not texts or "Personal" in texts, "Spaces is not on screen"
+    return any("New apps are allowed" in t for t in texts)
 
 def jobs():
     lines = adb("shell", "dumpsys", "jobscheduler", PKG).splitlines()

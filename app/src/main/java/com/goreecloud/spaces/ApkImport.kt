@@ -6,6 +6,8 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.UserManager
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.InputStream
@@ -77,7 +79,19 @@ internal data class ImportReview(
     val signers: List<String>
 )
 
+/** How the file presents itself. Its name and picture are its own claim, not proof. */
+internal class ReviewFace(val label: String, val picture: ImageBitmap?)
+
 internal class ApkImport(private val context: Context) {
+    fun face(review: ImportReview): ReviewFace {
+        val pm = context.packageManager
+        val info = pm.getPackageArchiveInfo(review.file.absolutePath, 0)?.applicationInfo?.apply {
+            sourceDir = review.file.absolutePath
+            publicSourceDir = review.file.absolutePath
+        }
+        val label = runCatching { info?.loadLabel(pm)?.toString()?.replace(Regex("\\s+"), " ")?.trim()?.take(60) }.getOrNull()
+        return ReviewFace(if (label.isNullOrEmpty()) review.pkg else label, runCatching { info?.loadIcon(pm)?.tile(276)?.asImageBitmap() }.getOrNull())
+    }
     private val folder = File(context.cacheDir, "reviewed-apks")
     fun restoreReview(saved: android.os.Bundle): ImportReview? {
         if (context.role() != SpaceRole.OWNED_WORK) return null
