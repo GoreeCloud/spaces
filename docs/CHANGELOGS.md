@@ -2,6 +2,12 @@
 
 There are no releases yet. These are development versions.
 
+## 0.1.0-dev.5 (build 5) — December 23, 2026
+
+**Changed**
+
+- Spaces has its official icon: an app, its copy and a work badge, in slate and green. It adapts to round and square launchers, and to Android's themed icons.
+
 ## 0.1.0-dev.4 (build 4) — December 23, 2026
 
 **Added**

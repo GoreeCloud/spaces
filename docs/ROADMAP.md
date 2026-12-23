@@ -14,6 +14,6 @@ There are no dates. A phase is finished only when its exit criteria have been te
 
 ## Release gates
 
-- An approved Spaces icon. The current artwork is a working concept and is not approved. The app must not be installed on a phone until it is.
+- The approved Spaces icon, checked in a real launcher on a phone. The founder approved it on December 23, 2026; the source is in [brand-assets](https://github.com/GoreeCloud/brand-assets/tree/main/products/spaces).
 - Every required check passes on the exact commit.
 - A release signing key. Current builds use a development signature.
