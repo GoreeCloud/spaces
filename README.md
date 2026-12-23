@@ -25,9 +25,9 @@ Spaces only lifts the block it holds itself. If your phone or another administra
 - Split APKs and automatic copying between profiles are not implemented.
 - A matching version and signer do not prove that the installed file is byte-for-byte the one you reviewed.
 - Signer fingerprints are reported, not independently trusted.
-- If the phone restarts while installs are allowed, the block returns the next time you open Spaces.
+- While you allow one install, other apps in the work profile could ask for one too. Android would still ask you to confirm.
 
-See [implemented features](docs/IMPLEMENTED%20FEATURES.md) for what has been tested, and the [roadmap](docs/ROADMAP.md) for what comes next.
+See [implemented features](docs/IMPLEMENTED%20FEATURES.md) for what has been tested, the [threat model](docs/THREAT%20MODEL.md) for known risks, and the [roadmap](docs/ROADMAP.md) for what comes next.
 
 ## Build
 
@@ -37,4 +37,4 @@ You need JDK 21 and Android SDK 36. The Gradle wrapper is included.
 ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 ```
 
-`tests/profile_smoke.py` runs only on a disposable emulator in hosted CI. It refuses to run anywhere else.
+The tests in `tests/` run only on a disposable emulator in hosted CI. They refuse to run anywhere else.

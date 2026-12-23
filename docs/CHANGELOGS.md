@@ -2,6 +2,19 @@
 
 There are no releases yet. These are development versions.
 
+## 0.1.0-dev.3 (build 3) — December 23, 2026
+
+**Fixed**
+
+- The install block now returns after a restart without opening Spaces. The timer used to be lost.
+- After a sudden power loss, Spaces could say installs were allowed while Android blocked them. It now shows what Android enforces, and takes back control of the block.
+
+**Added**
+
+- An emulator test of a complete install: Android's file picker, one tap to allow, Android's permission and installer, a cancel, a restart and a power loss.
+- Permission to run at startup, used only to keep the timer.
+- A [threat model](THREAT%20MODEL.md).
+
 ## 0.1.0-dev.2 (build 2) — December 23, 2026
 
 **Fixed**

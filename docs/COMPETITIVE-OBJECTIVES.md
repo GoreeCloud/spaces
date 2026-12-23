@@ -7,8 +7,8 @@ These are goals, not claims. Spaces has not been compared side by side with any 
 | Goal | How it will be measured | Today |
 | --- | --- | --- |
 | Never take over an existing profile | Setup is refused when another profile or administrator is present | Tested on an emulator with an existing profile |
-| Installs stay blocked unless you ask | The block is confirmed on again after every install, cancel and time limit | Tested on an emulator, without a real install |
-| You can see what you are installing | Details and SHA-256 shown before Android's installer opens | The checks are tested on an emulator; the screen is not |
+| Installs stay blocked unless you ask | The block is confirmed on again after every install, cancel and time limit | Tested on an emulator with a real install, a cancel, a restart and a power loss |
+| You can see what you are installing | Details and SHA-256 shown before Android's installer opens | Tested on an emulator |
 | Frozen apps keep their data and never get lost | Same list and same data after freeze, restart and update | Freeze and thaw tested, restart not tested |
 | Honest about isolation | Every claim matches something Android enforces | The Isolation Inspector is planned |
 | Works across phone makers | Published results for each device and Android version | No physical phone tested |

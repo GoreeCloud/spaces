@@ -1,0 +1,48 @@
+# Threat model
+
+What could go wrong with Spaces, what stops it, and what is still open. It covers 0.1.0-dev.3. The author wrote and checked it; nobody else has reviewed it.
+
+## What Spaces protects
+
+- Your work profile and the data of the apps in it.
+- Your say over which apps get installed there.
+- Your list of apps. Spaces has no network permission, so it cannot send the list anywhere.
+
+Spaces relies on Android to separate profiles, verify signatures and confirm installs. If Android itself is compromised, or the phone is rooted, Spaces cannot help.
+
+## Threats
+
+"Emulator" means a test on a disposable Android 16 emulator. "Code" means the protection exists but no test proves it.
+
+| Threat | Protection | Proof |
+| --- | --- | --- |
+| Spaces takes over a profile someone else manages | Setup is refused when another profile exists, and every action checks that Spaces owns the profile | Emulator and unit tests |
+| A profile is created without your consent | Only Android's own screens can create it, and declining creates nothing | Emulator |
+| A harmful APK is installed quietly | Installs are blocked by default. You choose the file, allow the install and confirm it in Android | Emulator |
+| The APK changes after you reviewed it | Spaces keeps a private copy and checks its SHA-256 again before the handoff | Emulator |
+| A different app ends up installed | Version and signer are compared afterward | Emulator |
+| The install block stays off | It returns after an install, a cancel, about 10 minutes, a restart, or a power loss | Emulator. The timer was triggered by the test, not waited for |
+| Spaces lifts someone else's restriction | It lifts only the block it holds itself | Unit tests |
+| Another app reads the staged APK | The file provider is private and gives the installer read-only access to one file | Emulator for access rights |
+| Another app sends Spaces commands | The main screen ignores incoming data, and the setup screens accept calls only from Android | Code |
+| Profile data leaks through backups | Backup and device transfer are off | Code |
+| Your apps show up in logs | Spaces writes no logs | Code |
+
+## Open risks
+
+| Risk | Why it matters | Plan |
+| --- | --- | --- |
+| While one install is allowed, another app in the work profile could ask for one too | Android's block covers the whole profile. That app would still need Android's permission and your confirmation | Install through Android's package installer sessions, so the window can be shorter |
+| Another app draws over "Allow this install" | You could be tricked into tapping it. Android would still ask you to confirm | Hide other apps' overlays while Spaces is open, on Android 12 and later |
+| A build dependency or the Gradle download is swapped | Versions are fixed, but their checksums are not verified | Add checksum verification for both |
+| Removing the work profile erases its apps and data | Android can do this from Settings, outside Spaces | Warn clearly, and never describe settings export as a backup |
+| Someone holding your unlocked phone opens Spaces | They could freeze apps or allow an install | Optional screen lock check for sensitive actions |
+| A debug build is used as if it were a release | Debug builds let a connected computer read the app's private files | Publish only signed release builds |
+
+## What Spaces does not claim
+
+- A work profile is not a second phone. Both sides share the hardware, the system and the network.
+- A matching version and signer do not prove a file is safe, or byte-for-byte the one you reviewed.
+- Freezing an app is not removing it.
+
+Update this page whenever Spaces gains a permission, a new way to receive data, or a new action in the profile.
