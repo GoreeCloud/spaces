@@ -227,7 +227,7 @@ class MainActivity : ComponentActivity() {
                             }, enabled=!busy && !importBusy && importReview == null) { Text("Choose APK") }
                             if (windowOpen) {
                                 Text("APK installs are temporarily allowed in this work profile.")
-                                OutlinedButton(onClick={lifecycleScope.launch { endInstallWindow() }}, enabled=!importBusy) { Text("Block APK installs now") }
+                                OutlinedButton(onClick={lifecycleScope.launch { endInstallWindow() }}) { Text("Block APK installs now") }
                             }
                             if(current.affiliatedInstall) {
                             Text("Install an existing package in this affiliated profile.")
