@@ -97,6 +97,19 @@ def accept():
     assert re.search(r"User\s+" + created[0] + r": admin=" + re.escape(ADMIN) + r".*ProfileOwner", owners), "Spaces does not own the new profile"
     return created[0]
 
+def explain():
+    """Disposable emulator only: what is on screen, and any crash, when a step fails."""
+    for args in (("dumpsys", "window", "displays"), ("dumpsys", "activity", "activities"), ("dumpsys", "user"),
+                 ("logcat", "-b", "crash", "-d", "-t", "60"), ("logcat", "-d", "-v", "brief", "-t", "400", "-s", "ActivityTaskManager", "ActivityManager", "WindowManager")):
+        try:
+            text = adb("shell", *args)
+        except subprocess.SubprocessError as error:
+            text = repr(error)
+        lines = text.splitlines()
+        if args[0] == "dumpsys":
+            lines = [l for l in lines if re.search(r"mCurrentFocus|mFocusedApp|ResumedActivity|State:|RUNNING|quiet|QUIET", l)]
+        print("\n".join("Failure detail: " + l.strip()[:260] for l in lines[-45:]), flush=True)
+
 def main():
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("SPACES_DISPOSABLE_QA") != "yes":
         raise SystemExit("Hosted disposable QA opt-in required")
@@ -105,6 +118,13 @@ def main():
     assert users() == ["0"]
     adb("install", "app/build/outputs/apk/debug/app-debug.apk")
     adb("shell", "input", "keyevent", "82")
+    try:
+        run()
+    except BaseException:
+        explain()
+        raise
+
+def run():
     decline()
     user = accept()
     # A second request must be refused now that a profile exists.
