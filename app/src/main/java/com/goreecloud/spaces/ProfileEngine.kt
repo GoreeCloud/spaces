@@ -66,7 +66,8 @@ internal class ProfileEngine(private val context: Context) {
         if (context.role() != SpaceRole.OWNED_WORK) return
         val filter = IntentFilter(ACTION_COPY).apply { addCategory(Intent.CATEGORY_DEFAULT); addDataType(APK) }
         dpm.clearCrossProfileIntentFilters(context.admin())
-        dpm.addCrossProfileIntentFilter(context.admin(), filter, DevicePolicyManager.FLAG_PARENT_CAN_ACCESS_MANAGED)
+        // Despite its name, this flag means: activities in Work may answer requests from Personal, and not the reverse.
+        dpm.addCrossProfileIntentFilter(context.admin(), filter, DevicePolicyManager.FLAG_MANAGED_CAN_ACCESS_PARENT)
     }
     /** Android's own forwarder is named explicitly, so no other app can offer to take the file. */
     fun copyIntent(file: Uri): Intent {
