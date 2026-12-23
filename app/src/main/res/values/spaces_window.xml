@@ -1,0 +1,7 @@
+<resources>
+    <!-- Must match the page color in SpacesColors.kt, so opening Spaces does not flash. -->
+    <color name="spaces_window">#F6F8FA</color>
+    <style name="Theme.Spaces" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/spaces_window</item>
+    </style>
+</resources>

@@ -71,6 +71,19 @@ def save_screen(name):
     with open(os.path.join(folder, name + ".png"), "wb") as out:
         subprocess.run(["adb", "-s", SERIAL, "exec-out", "screencap", "-p"], stdout=out, timeout=45, check=True)
 
+def save_light_and_dark(name, expected):
+    """The same screen in both appearances. Leaves the emulator in light."""
+    save_screen(name + "-light")
+    adb("shell", "cmd", "uimode", "night", "yes")
+    try:
+        time.sleep(3)
+        wait_text(expected)
+        save_screen(name + "-dark")
+    finally:
+        adb("shell", "cmd", "uimode", "night", "no")
+    time.sleep(3)
+    wait_text(expected)
+
 def show_app_drawer():
     """Android's own launcher must list Spaces with its icon."""
     adb("shell", "input", "keyevent", "HOME")
@@ -124,6 +137,7 @@ def main():
     wait_text("Personal environment")
     wait_text("Set up work profile")
     wait_text("Export an app APK")
+    save_light_and_dark("personal", "Export an app APK")
     adb("install", "qa-fixture/build/outputs/apk/debug/qa-fixture-debug.apk")
     start("0", COUNTER)
     wait_text("QA counter: 0")
@@ -160,6 +174,7 @@ def main():
     wait_text("Spaces QA Fixture")
     click_text("Freeze")
     wait_text("Freeze Spaces QA Fixture?")
+    save_screen("freeze-light")
     click_text("Confirm")
     wait_text("Suspended")
     wait_text("Android confirmed the requested operation.")
@@ -172,6 +187,7 @@ def main():
     click_text("Confirm")
     wait_text("Android confirmed the requested operation.")
     wait_text("Available")
+    save_light_and_dark("work", "Spaces QA Fixture")
     start(user, COUNTER)
     wait_text("QA counter: 2")
     print("Verified separate counters and owned-work freeze/thaw with data retained.", flush=True)

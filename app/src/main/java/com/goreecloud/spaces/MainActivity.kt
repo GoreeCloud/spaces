@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,7 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -155,6 +155,8 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { refreshAccess() }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Keeps the clock and battery readable on a light or dark page.
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         // Other apps must not cover a button here. Android 11 offers no way to hide their windows.
         if (android.os.Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(true)
@@ -167,7 +169,7 @@ class MainActivity : ComponentActivity() {
         if (handedOff != null) notice = "Waiting for Android's installer result. No install will be retried automatically."
         lifecycleScope.launch(Dispatchers.IO) { runCatching { importer.expire() } }
         setContent {
-            MaterialTheme(colorScheme = if (androidx.compose.foundation.isSystemInDarkTheme()) darkColorScheme(primary=Color(0xFFBDB4FF)) else lightColorScheme(primary=Color(0xFF4F46B5))) {
+            MaterialTheme(colorScheme = if (androidx.compose.foundation.isSystemInDarkTheme()) SpacesColors.dark else SpacesColors.light) {
                 val scope = rememberCoroutineScope()
                 var confirm by remember { mutableStateOf(false) }
                 var pkg by remember { mutableStateOf("") }
