@@ -38,6 +38,16 @@ def start(user, activity):
     adb("shell", "am", "force-stop", "--user", user, activity.split("/")[0])
     adb("shell", "am", "start", "-W", "--user", user, "-n", activity)
 
+def wait_out_system_ui(nodes):
+    """A slow emulator can stall after a restart. Only System UI is excused, never Spaces."""
+    if not any(n.get("text") == "System UI isn't responding" for n in nodes):
+        return
+    waits = [n for n in nodes if n.get("text") == "Wait"]
+    if len(waits) == 1:
+        points = [int(x) for x in re.findall(r"\d+", waits[0].get("bounds", ""))]
+        adb("shell", "input", "tap", str((points[0]+points[2])//2), str((points[1]+points[3])//2))
+        print("Emulator: waited for a stalled System UI", flush=True)
+
 def wait_text(expected, timeout=70):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
@@ -48,6 +58,7 @@ def wait_text(expected, timeout=70):
             if any(expected in text for text in texts):
                 print("Verified UI:", expected, flush=True)
                 return
+            wait_out_system_ui(list(tree.iter("node")))
         except (subprocess.SubprocessError, ET.ParseError):
             pass
         time.sleep(2)
