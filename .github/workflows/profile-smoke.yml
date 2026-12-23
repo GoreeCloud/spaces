@@ -28,6 +28,14 @@ jobs:
       - run: ./gradlew --no-daemon :app:assembleDebug :qa-fixture:assembleDebug :app:assembleDebugAndroidTest
       - name: Run the test on a fresh disposable emulator
         run: bash tests/with_emulator.sh "tests/${SPACES_TEST:-profile_smoke}.py"
+      - name: Keep the emulator pictures for review
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: screens-${{ github.job }}
+          path: ${{ runner.temp }}/spaces-screens
+          if-no-files-found: ignore
+          retention-days: 7
   provision-consent:
     runs-on: ubuntu-latest
     timeout-minutes: 25

@@ -64,6 +64,21 @@ def wait_text(expected, timeout=70):
         time.sleep(2)
     raise AssertionError("Expected UI not observed: " + expected)
 
+def save_screen(name):
+    """Keeps a picture of the disposable emulator, which holds only synthetic apps."""
+    folder = os.path.join(os.environ["RUNNER_TEMP"], "spaces-screens")
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, name + ".png"), "wb") as out:
+        subprocess.run(["adb", "-s", SERIAL, "exec-out", "screencap", "-p"], stdout=out, timeout=45, check=True)
+
+def show_app_drawer():
+    """Android's own launcher must list Spaces with its icon."""
+    adb("shell", "input", "keyevent", "HOME")
+    time.sleep(2)
+    adb("shell", "input", "swipe", "540", "1500", "540", "300", "250")
+    wait_text("Spaces")
+    save_screen("app-drawer")
+
 def overlay_visible():
     """Whether Android shows the fixture's overlay, or None when it does not exist."""
     blocks = re.split(r"(?=^  Window #\d+ )", adb("shell", "dumpsys", "window", "windows"), flags=re.M)
@@ -160,6 +175,7 @@ def main():
     start(user, COUNTER)
     wait_text("QA counter: 2")
     print("Verified separate counters and owned-work freeze/thaw with data retained.", flush=True)
+    show_app_drawer()
     check_overlay_hidden()
     # Temporary permission applies only to this disposable work-profile fixture.
     test_apk = "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
