@@ -58,7 +58,7 @@ internal class InstallWindow(private val context: Context) {
         } catch (_: RuntimeException) { false }
     }
 
-    /** Closes an overdue window, for example after a restart dropped the scheduled job. */
+    /** Closes an overdue window when Spaces opens, in case the scheduled job has not run. */
     fun reconcile(now: Long = System.currentTimeMillis()): Boolean =
         if (isOpen() && InstallWindowPolicy.expired(prefs.getLong(OPENED_AT, 0), now)) close() else true
 
@@ -66,6 +66,7 @@ internal class InstallWindow(private val context: Context) {
         JobInfo.Builder(JOB_ID, ComponentName(context, InstallWindowJob::class.java))
             .setMinimumLatency(InstallWindowPolicy.WINDOW_MS)
             .setOverrideDeadline(InstallWindowPolicy.WINDOW_MS + 60_000)
+            .setPersisted(true)
             .build()
     ) == JobScheduler.RESULT_SUCCESS
 

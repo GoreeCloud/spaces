@@ -35,3 +35,10 @@ jobs:
       SPACES_DISPOSABLE_QA: 'yes'
       SPACES_TEST: provision_consent
     steps: *steps
+  install-consent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SPACES_DISPOSABLE_QA: 'yes'
+      SPACES_TEST: install_consent
+    steps: *steps
