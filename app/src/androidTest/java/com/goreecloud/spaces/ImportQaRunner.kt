@@ -24,19 +24,38 @@ class ImportQaRunner : Instrumentation() {
     override fun onStart() {
         val result = Bundle()
         try {
-            val access = exercise()
-            val marker = if (access == InstallAccess.ALLOWED) "SPACES_IMPORT_QA_PASS" else "SPACES_INSTALL_AUTHORIZATION_BLOCKED"
-            result.putString("stream", "\nSPACES_REVIEW_QA_PASS\n$marker: $access\n")
-            finish(if (access == InstallAccess.ALLOWED) Activity.RESULT_OK else Activity.RESULT_CANCELED, result)
+            exercise()
+            exerciseExpiry()
+            result.putString("stream", "\nSPACES_IMPORT_QA_PASS\n")
+            finish(Activity.RESULT_OK, result)
         } catch (e: Throwable) {
             result.putString("stream", "\nSPACES_IMPORT_QA_FAIL: " + e.javaClass.simpleName + ": " + e.message + "\n")
             finish(Activity.RESULT_CANCELED, result)
         }
     }
-    private fun exercise(): InstallAccess {
+    /** The window must open only on request, close on time and leave Android's restriction in force. */
+    private fun exerciseExpiry() {
+        val importer = ApkImport(targetContext)
+        val window = InstallWindow(targetContext)
+        try {
+            check(window.open()) { "Window did not reopen" }
+            check(window.reconcile() && window.isOpen()) { "Current window closed early" }
+            check(window.close())
+            check(window.open(System.currentTimeMillis() - InstallWindowPolicy.WINDOW_MS)) { "Overdue fixture not opened" }
+            check(importer.access() == InstallAccess.ALLOWED)
+            check(window.reconcile() && !window.isOpen()) { "Overdue window stayed open" }
+            check(importer.access() == InstallAccess.OWN_PROTECTION) { "Protection not restored after expiry" }
+            check(window.close()) { "Closing twice must be harmless" }
+        } finally {
+            window.close()
+        }
+    }
+    private fun exercise() {
         val target = targetContext
         check(target.role() == SpaceRole.OWNED_WORK) { "Owned QA work profile required" }
         val importer = ApkImport(target)
+        val window = InstallWindow(target)
+        check(!window.isOpen()) { "Unexpected open install window" }
         val access = importer.access()
         val userManager = target.getSystemService(android.os.UserManager::class.java)
         sendStatus(0, Bundle().apply {
@@ -46,6 +65,7 @@ class ImportQaRunner : Instrumentation() {
                 "; global_no_unknown_sources=" + userManager.hasUserRestriction(android.os.UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY) +
                 "; canRequest=" + target.packageManager.canRequestPackageInstalls() + "\n")
         })
+        check(access == InstallAccess.OWN_PROTECTION) { "Default owned-profile protection not recognized: $access" }
         val dir = File(target.cacheDir, "reviewed-apks")
         check(dir.isDirectory || dir.mkdirs())
         val source = File.createTempFile("spaces-qa-source-", ".apk", dir)
@@ -62,11 +82,13 @@ class ImportQaRunner : Instrumentation() {
             check(item.file.isFile)
             expectRejected { importer.verifyReview(item, "0".repeat(64)) }
             importer.verifyReview(item, item.receipt.sha256)
-            if (access == InstallAccess.ALLOWED) {
-                val reviewed = importer.reviewedUri(item, item.receipt.sha256)
-                check(reviewed != uri && reviewed.scheme == "content")
-                target.contentResolver.openInputStream(reviewed)!!.use { BoundedApkCopy.verify(it, item.receipt) }
-            } else expectRejected { importer.reviewedUri(item, item.receipt.sha256) }
+            // Review works while installs are blocked; handing the file over does not.
+            expectRejected { importer.reviewedUri(item, item.receipt.sha256) }
+            check(window.open()) { "Install window did not open" }
+            check(window.isOpen() && importer.access() == InstallAccess.ALLOWED) { "Install still blocked: ${importer.access()}" }
+            val reviewed = importer.reviewedUri(item, item.receipt.sha256)
+            check(reviewed != uri && reviewed.scheme == "content")
+            target.contentResolver.openInputStream(reviewed)!!.use { BoundedApkCopy.verify(it, item.receipt) }
             // A changed staged file must fail even with the original valid receipt.
             item.file.appendBytes(byteArrayOf(1))
             expectRejected { importer.verifyReview(item, item.receipt.sha256) }
@@ -76,13 +98,14 @@ class ImportQaRunner : Instrumentation() {
             // Re-stage untouched bytes and verify a production installer intent can resolve.
             val fresh = importer.prepare(uri)
             review = fresh
-            if (access == InstallAccess.ALLOWED) {
-                val intent = importer.installerIntent(fresh, fresh.receipt.sha256)
-                check(intent.component != null &&
-                    intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0 &&
-                    intent.flags and (Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION) == 0)
-                check(intent.data != uri)
-            } else expectRejected { importer.installerIntent(fresh, fresh.receipt.sha256) }
+            val intent = importer.installerIntent(fresh, fresh.receipt.sha256)
+            check(intent.component != null &&
+                intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0 &&
+                intent.flags and (Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION) == 0)
+            check(intent.data != uri)
+            check(window.close() && !window.isOpen()) { "Install window did not close" }
+            check(importer.access() == InstallAccess.OWN_PROTECTION) { "Protection not restored" }
+            expectRejected { importer.installerIntent(fresh, fresh.receipt.sha256) }
             // Fixture already installed in the owned work profile by the isolation test.
             val restored = importer.restoreReview(importer.saveReview(fresh))
             check(restored == fresh) { "Pending review metadata round trip failed" }
@@ -103,8 +126,8 @@ class ImportQaRunner : Instrumentation() {
         } finally {
             review?.let { importer.discard(it) }
             source.delete()
+            window.close()
         }
-        return access
     }
     private fun expectRejected(action: () -> Unit) {
         var rejected = false

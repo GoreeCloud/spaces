@@ -36,11 +36,13 @@ internal object ImportIntegrity {
     }
 }
 
-internal enum class InstallAccess { WRONG_PROFILE, POLICY_BLOCKED, PERMISSION_REQUIRED, ALLOWED, UNAVAILABLE }
+/** OWN_PROTECTION is the default restriction Spaces itself holds; POLICY_BLOCKED belongs to someone else. */
+internal enum class InstallAccess { WRONG_PROFILE, POLICY_BLOCKED, OWN_PROTECTION, PERMISSION_REQUIRED, ALLOWED, UNAVAILABLE }
 internal object InstallAccessPolicy {
-    fun evaluate(role: SpaceRole, restricted: Boolean, allowed: Boolean): InstallAccess = when {
+    fun evaluate(role: SpaceRole, blocked: Boolean, ownProtection: Boolean, allowed: Boolean): InstallAccess = when {
         role != SpaceRole.OWNED_WORK -> InstallAccess.WRONG_PROFILE
-        restricted -> InstallAccess.POLICY_BLOCKED
+        blocked -> InstallAccess.POLICY_BLOCKED
+        ownProtection -> InstallAccess.OWN_PROTECTION
         allowed -> InstallAccess.ALLOWED
         else -> InstallAccess.PERMISSION_REQUIRED
     }
@@ -122,10 +124,12 @@ internal class ApkImport(private val context: Context) {
     }
     fun access(): InstallAccess = try {
         val user = context.getSystemService(UserManager::class.java)
-        val restricted = listOf(UserManager.DISALLOW_INSTALL_APPS,
-            UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY)
-            .any { user.hasUserRestriction(it) }
-        InstallAccessPolicy.evaluate(context.role(), restricted, context.packageManager.canRequestPackageInstalls())
+        val unknownSources = user.hasUserRestriction(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
+        val own = unknownSources && InstallWindow(context).ownProtection()
+        val blocked = (unknownSources && !own) ||
+            user.hasUserRestriction(UserManager.DISALLOW_INSTALL_APPS) ||
+            user.hasUserRestriction(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY)
+        InstallAccessPolicy.evaluate(context.role(), blocked, own, context.packageManager.canRequestPackageInstalls())
     } catch (_: RuntimeException) { InstallAccess.UNAVAILABLE }
     fun prepare(uri: Uri): ImportReview {
         check(Guard.canReviewApk(context.role(), uri.scheme))

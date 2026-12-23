@@ -36,6 +36,28 @@ class MainActivity : ComponentActivity() {
     private var importReview by mutableStateOf<ImportReview?>(null)
     private var importBusy by mutableStateOf(false)
     private var installAccess by mutableStateOf(InstallAccess.UNAVAILABLE)
+    private val installWindow by lazy { InstallWindow(this) }
+    private var windowOpen by mutableStateOf(false)
+    private suspend fun refreshAccess() {
+        val (access, open) = withContext(Dispatchers.IO) {
+            installWindow.reconcile()
+            importer.access() to installWindow.isOpen()
+        }
+        installAccess = access
+        windowOpen = open
+    }
+    private fun openInstallWindow() {
+        importBusy = true
+        lifecycleScope.launch {
+            if (!withContext(Dispatchers.IO) { installWindow.open() }) notice = "Android did not allow the change. APK installs stay blocked."
+            refreshAccess()
+            importBusy = false
+        }
+    }
+    private suspend fun endInstallWindow() {
+        if (!withContext(Dispatchers.IO) { installWindow.close() }) notice = "Android did not confirm that install protection is back on. Try again."
+        refreshAccess()
+    }
     private var handedOff: ImportReview? = null
     private val installerResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val review = handedOff
@@ -58,6 +80,7 @@ class MainActivity : ComponentActivity() {
                 InstallOutcome.NOT_VISIBLE -> "Installer reported success, but installed package metadata could not be verified."
                 InstallOutcome.NOT_CONFIRMED -> "Installation not confirmed. Refresh the work app list to check the outcome."
             }
+            endInstallWindow()
             importBusy = false
             refresh()
         }
@@ -77,6 +100,7 @@ class MainActivity : ComponentActivity() {
     private fun cancelImport(review: ImportReview) {
         importReview = null
         importer.discard(review)
+        lifecycleScope.launch { endInstallWindow() }
     }
     private fun handOff(review: ImportReview, expected: String) {
         importBusy = true
@@ -128,9 +152,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refresh()
-        lifecycleScope.launch {
-            installAccess = withContext(Dispatchers.IO) { importer.access() }
-        }
+        lifecycleScope.launch { refreshAccess() }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -199,6 +221,10 @@ class MainActivity : ComponentActivity() {
                                     apkPicker.launch("application/vnd.android.package-archive")
                                 } catch (_: RuntimeException) { notice="APK installation is unavailable on this device." }
                             }, enabled=!busy && !importBusy && importReview == null) { Text("Choose APK") }
+                            if (windowOpen) {
+                                Text("APK installs are temporarily allowed in this work profile.")
+                                OutlinedButton(onClick={lifecycleScope.launch { endInstallWindow() }}, enabled=!importBusy) { Text("Block APK installs now") }
+                            }
                             if(current.affiliatedInstall) {
                             Text("Install an existing package in this affiliated profile.")
                             OutlinedTextField(value=pkg,onValueChange={pkg=it},label={Text("Package name")},singleLine=true,modifier=Modifier.fillMaxWidth())
@@ -232,6 +258,10 @@ class MainActivity : ComponentActivity() {
                             Text("Compare with a trusted export receipt. Android must still verify the package and ask for installation confirmation. Package versions may be shared across profiles.")
                             when (installAccess) {
                                 InstallAccess.POLICY_BLOCKED -> Text("Profile or device policy blocks APK installation. Review is available; installation is not.")
+                                InstallAccess.OWN_PROTECTION -> {
+                                    Text("Spaces blocks APK installs in this work profile until you allow one. The block returns after this install, or after about 10 minutes.")
+                                    TextButton(onClick={openInstallWindow()},enabled=!importBusy) { Text("Allow this install") }
+                                }
                                 InstallAccess.PERMISSION_REQUIRED -> {
                                     Text("Installation permission is not granted. You can review without granting it.")
                                     TextButton(onClick={
@@ -263,7 +293,8 @@ class MainActivity : ComponentActivity() {
                 },confirmButton={TextButton(onClick={showExport=false}){Text("Close")}})
                 if (confirm) AlertDialog(onDismissRequest={confirm=false}, title={Text("Create a work profile?")}, text={Text("Spaces will become administrator of a new work profile only. Android will ask for consent. Removing a profile can erase its app data; this app does not remove existing profiles.")}, confirmButton={TextButton(onClick={confirm=false; try { val request=engine.provisionIntent(); if(request!=null) provision.launch(request) else notice="Provisioning is no longer available." } catch (_: RuntimeException) { notice="Android could not start provisioning." }}) { Text("Continue in Android") }}, dismissButton={TextButton(onClick={confirm=false}){Text("Cancel")}})
                 target?.let { app -> AlertDialog(onDismissRequest={target=null},title={Text(if(app.suspended) "Thaw ${app.label}?" else "Freeze ${app.label}?")},text={Text(if(app.suspended) "Allow the app to run again." else "Suspension can interrupt notifications and background work. App data is retained by Android.")},confirmButton={TextButton(onClick={target=null;runAction { engine.suspend(app.pkg,!app.suspended) }}){Text("Confirm")}},dismissButton={TextButton(onClick={target=null}){Text("Cancel")}}) }
-                if(showHelp) AlertDialog(onDismissRequest={showHelp=false},title={Text("Support & About")},text={Column(Modifier.verticalScroll(rememberScrollState())) { Text("Spaces 0.1.0-dev.1 · build 1\nDevelopment preview. No cloud, analytics or remote control. Work profile support varies by device. If setup fails, check Android settings; do not remove an existing profile to force setup.\nApache-2.0 · Source and issue reporting: github.com/GoreeCloud/spaces") }},confirmButton={TextButton(onClick={showHelp=false}){Text("Close")}})
+                val build = remember { packageManager.getPackageInfo(packageName, 0) }
+                if(showHelp) AlertDialog(onDismissRequest={showHelp=false},title={Text("Support & About")},text={Column(Modifier.verticalScroll(rememberScrollState())) { Text("Spaces ${build.versionName} · build ${build.longVersionCode}\nDevelopment preview. No cloud, analytics or remote control. Work profile support varies by device. If setup fails, check Android settings; do not remove an existing profile to force setup.\nApache-2.0 · Source and issue reporting: github.com/GoreeCloud/spaces") }},confirmButton={TextButton(onClick={showHelp=false}){Text("Close")}})
             }
         }
     }
