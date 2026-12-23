@@ -10,6 +10,7 @@ PKG = "com.goreecloud.spaces"
 ADMIN = PKG + "/.SpacesAdmin"
 ACTIVITY = PKG + "/.MainActivity"
 FIXTURE = PKG + ".qa"
+EXTRAS = ("bank", "chat", "mail", "notes")
 COUNTER = FIXTURE + "/.CounterActivity"
 
 def adb(*args):
@@ -51,6 +52,17 @@ def click_label(expected, timeout=40):
 
 def shows(expected):
     return any(expected in (n.get("text"), n.get("content-desc")) for n in dump_nodes())
+
+def wait_gone(expected, timeout=40):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        try:
+            if not shows(expected):
+                return
+        except (subprocess.SubprocessError, ET.ParseError):
+            pass
+        time.sleep(2)
+    raise AssertionError("Still on screen: " + expected)
 
 def start(user, activity):
     adb("shell", "am", "force-stop", "--user", user, activity.split("/")[0])
@@ -117,7 +129,7 @@ def check_navigation_buttons():
     print("Settings asks for dark navigation buttons:", light_navigation_requested(), flush=True)
     save_screen("settings-light")
     adb("shell", "am", "force-stop", "--user", "0", "com.android.settings")
-    adb("shell", "am", "start", "-W", "--user", "0", "-n", ACTIVITY)
+    start("0", ACTIVITY)
     wait_text("Give work its own space")
 
 def user_state(user):
@@ -183,11 +195,13 @@ def main():
     wait_text("No apps to copy")
     click_label("Settings")
     wait_text("Appearance")
-    save_light_and_dark("settings", "Appearance")
+    save_light_and_dark("app-settings", "Appearance")
     adb("shell", "input", "keyevent", "BACK")
     wait_text("No apps to copy")
     check_navigation_buttons()
-    adb("install", "qa-fixture/build/outputs/apk/debug/qa-fixture-debug.apk")
+    adb("install", "qa-fixture/build/outputs/apk/base/debug/qa-fixture-base-debug.apk")
+    for name in EXTRAS:
+        adb("install", f"qa-fixture/build/outputs/apk/{name}/debug/qa-fixture-{name}-debug.apk")
     start("0", COUNTER)
     wait_text("QA counter: 0")
     click_text("Increment")
@@ -211,9 +225,29 @@ def main():
     wait_text("Also in Work")
     assert not shows("Set up Work"), "Setup offered twice"
     assert shows("Copy Spaces QA Fixture to Work"), "The app cannot be copied"
+    wait_text("5 apps")
+    for name in EXTRAS[1:]:
+        adb("shell", "cmd", "package", "install-existing", "--user", user, FIXTURE + "." + name)
+    start("0", ACTIVITY)
+    wait_text("In Work")
     save_light_and_dark("personal", "Also in Work")
+    click_text("Only here")
+    wait_gone("Mail")
+    assert shows("Copy Bank to Work") and shows("Copy Spaces QA Fixture to Work"), "The filter hides the wrong apps"
+    click_text("All")
+    click_label("Search apps")
+    adb("shell", "input", "text", "ban")
+    wait_gone("Mail")
+    assert shows("Bank"), "Search does not find an app by name"
+    save_screen("personal-search")
+    click_label("Close search")
+    wait_text("Mail")
+    click_text("Bank")
+    wait_text("Save the app file")
+    save_screen("personal-app")
+    adb("shell", "input", "keyevent", "BACK")
     adb("shell", "am", "start", "-W", "--user", user, "-n", ACTIVITY)
-    wait_text("No apps yet")
+    wait_text("3 apps")
     click_label("Add an app to Work")
     wait_text("Install from a file")
     save_screen("work-add")
@@ -227,19 +261,21 @@ def main():
     wait_text("QA counter: 2")
     start(user, ACTIVITY)
     wait_text("Spaces QA Fixture")
-    wait_text("1 app")
+    wait_text("4 apps")
     click_label("Freeze Spaces QA Fixture")
-    wait_text("1 app, 1 frozen")
+    wait_text("4 apps, 1 frozen")
     assert "suspended=true" in user_state(user), "Android does not list the app as suspended"
-    save_screen("work-frozen")
+    save_screen("work")
+    click_text("Active")
+    wait_gone("Thaw Spaces QA Fixture")
+    click_text("All")
     start("0", COUNTER)
     wait_text("QA counter: 1")
     start(user, ACTIVITY)
-    wait_text("1 app, 1 frozen")
+    wait_text("4 apps, 1 frozen")
     click_label("Thaw Spaces QA Fixture")
     wait_text("is active again.")
     assert "suspended=false" in user_state(user), "Android still lists the app as suspended"
-    save_screen("work")
     click_text("Spaces QA Fixture")
     wait_text("Remove from Work")
     save_screen("work-app")

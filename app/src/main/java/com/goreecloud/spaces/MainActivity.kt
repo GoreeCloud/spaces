@@ -330,7 +330,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             LaunchedEffect(notice) { if (notice != null) { delay(12_000); notice = null } }
-            MaterialTheme(scheme, typography = SpacesType) {
+            SpacesTheme(scheme) {
                 val bar: @Composable () -> Unit = { notice?.let { n -> NoticeBar(n.text, n.action, { notice = null; n.run() }) { notice = null } } }
                 var sheetFor by remember { mutableStateOf<Any?>(null) }
                 val leave = { route = if (route == Route.HELP || route == Route.ABOUT) Route.SETTINGS else Route.HOME }

@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 
 from profile_smoke import ACTIVITY, ADMIN, FIXTURE, PKG, SERIAL, adb, click_label, click_text, dump_nodes, save_screen, wait_text
 
-FIXTURE_APK = "qa-fixture/build/outputs/apk/debug/qa-fixture-debug.apk"
+FIXTURE_APK = "qa-fixture/build/outputs/apk/base/debug/qa-fixture-base-debug.apk"
 FILE_NAME = "spaces-qa.apk"
 JOB_ID = "1001"
 
@@ -124,7 +124,8 @@ def read_details():
     tap(scroll_to("Expected SHA-256 (optional)"))
     adb("shell", "input", "text", "0" * 64)
     adb("shell", "input", "keyevent", "BACK")
-    until(lambda: any(label(n).startswith("This doesn") for n in nodes_now()), "a wrong checksum is reported")
+    scroll_to("match the file")
+    print("Verified: a wrong checksum is reported", flush=True)
     button = [n for n in nodes_now() if label(n) == "Allow and continue" or any(label(c) == "Allow and continue" for c in n.iter("node"))]
     assert any(n.get("enabled") == "false" for n in button), "A wrong checksum did not stop the install"
     click_label("Cancel")

@@ -119,7 +119,7 @@ internal fun Drawable.tile(px: Int): Bitmap {
 }
 
 private fun loadIcon(context: Context, pkg: String): ImageBitmap? =
-    runCatching { context.packageManager.getApplicationIcon(pkg).tile(192).asImageBitmap() }.getOrNull()
+    runCatching { context.packageManager.let { it.getApplicationInfo(pkg, 0).loadUnbadgedIcon(it) }.tile(192).asImageBitmap() }.getOrNull()
 
 /** Keeps the shape of the picture but washes it with ice, so a frozen app is easy to spot. */
 private val ice = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(

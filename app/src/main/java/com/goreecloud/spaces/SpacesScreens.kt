@@ -293,7 +293,7 @@ internal fun CopyScreen(review: ImportReview?, face: ReviewFace?, fromPersonal: 
     val digestFits = review != null && ImportIntegrity.acceptsDigest(expected, review.receipt.sha256)
     Column(Page.background(MaterialTheme.colorScheme.background)) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            MaterialTheme(top, typography = MaterialTheme.typography) {
+            SpacesTheme(top) {
                 Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
                     Box(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 12.dp)) { GlyphButton(Glyphs.close, "Cancel", MaterialTheme.colorScheme.onSurface, cancel) }
                     Row(Modifier.padding(horizontal = Edge), Arrangement.spacedBy(24.dp)) {

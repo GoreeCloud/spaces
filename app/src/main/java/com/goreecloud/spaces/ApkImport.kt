@@ -90,7 +90,7 @@ internal class ApkImport(private val context: Context) {
             publicSourceDir = review.file.absolutePath
         }
         val label = runCatching { info?.loadLabel(pm)?.toString()?.replace(Regex("\\s+"), " ")?.trim()?.take(60) }.getOrNull()
-        return ReviewFace(if (label.isNullOrEmpty()) review.pkg else label, runCatching { info?.loadIcon(pm)?.tile(276)?.asImageBitmap() }.getOrNull())
+        return ReviewFace(if (label.isNullOrEmpty()) review.pkg else label, runCatching { info?.loadUnbadgedIcon(pm)?.tile(276)?.asImageBitmap() }.getOrNull())
     }
     private val folder = File(context.cacheDir, "reviewed-apks")
     fun restoreReview(saved: android.os.Bundle): ImportReview? {

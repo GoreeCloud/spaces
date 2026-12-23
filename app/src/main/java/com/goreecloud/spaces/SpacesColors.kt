@@ -1,8 +1,13 @@
 package com.goreecloud.spaces
 
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -92,6 +97,12 @@ private fun figtree(weight: FontWeight) = Font(R.font.figtree, weight, variation
 private val Figtree = FontFamily(figtree(FontWeight.Normal), figtree(FontWeight.Medium), figtree(FontWeight.SemiBold), figtree(FontWeight.Bold))
 private fun type(size: Int, line: Int, weight: FontWeight, tracking: Double = 0.0) =
     TextStyle(fontFamily = Figtree, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = (size * tracking).sp)
+
+/** Text and glyphs follow the page, light or dark. */
+@Composable
+internal fun SpacesTheme(scheme: ColorScheme, content: @Composable () -> Unit) = MaterialTheme(scheme, typography = SpacesType) {
+    CompositionLocalProvider(LocalContentColor provides scheme.onBackground, content = content)
+}
 
 internal val SpacesType = Typography(
     displayLarge = type(56, 60, FontWeight.Bold, -0.03), displayMedium = type(48, 52, FontWeight.Bold, -0.03), displaySmall = type(40, 44, FontWeight.Bold, -0.03),

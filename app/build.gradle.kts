@@ -37,8 +37,8 @@ abstract class GenerateImportQaAssets : DefaultTask() {
     }
 }
 val copyImportQaFixture = tasks.register<GenerateImportQaAssets>("copyImportQaFixture") {
-    dependsOn(":qa-fixture:assembleDebug")
-    fixture.set(project(":qa-fixture").layout.buildDirectory.file("outputs/apk/debug/qa-fixture-debug.apk"))
+    dependsOn(":qa-fixture:assembleBaseDebug")
+    fixture.set(project(":qa-fixture").layout.buildDirectory.file("outputs/apk/base/debug/qa-fixture-base-debug.apk"))
     outputDirectory.set(layout.buildDirectory.dir("generated/importQaAssets"))
 }
 androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
