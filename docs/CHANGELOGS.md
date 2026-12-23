@@ -2,6 +2,13 @@
 
 There are no releases yet. These are development versions.
 
+## 0.1.0-dev.4 (build 4) — December 23, 2026
+
+**Added**
+
+- On Android 12 and later, other apps can no longer draw over Spaces while it is open.
+- The build checks the SHA-256 of the Gradle download and of every dependency, and stops if one is wrong.
+
 ## 0.1.0-dev.3 (build 3) — December 23, 2026
 
 **Fixed**

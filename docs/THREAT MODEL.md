@@ -1,6 +1,6 @@
 # Threat model
 
-What could go wrong with Spaces, what stops it, and what is still open. It covers 0.1.0-dev.3. The author wrote and checked it; nobody else has reviewed it.
+What could go wrong with Spaces, what stops it, and what is still open. It covers 0.1.0-dev.4. The author wrote and checked it; nobody else has reviewed it.
 
 ## What Spaces protects
 
@@ -23,6 +23,8 @@ Spaces relies on Android to separate profiles, verify signatures and confirm ins
 | A different app ends up installed | Version and signer are compared afterward | Emulator |
 | The install block stays off | It returns after an install, a cancel, about 10 minutes, a restart, or a power loss | Emulator. The timer was triggered by the test, not waited for |
 | Spaces lifts someone else's restriction | It lifts only the block it holds itself | Unit tests |
+| Another app draws over a button to trick you | On Android 12 and later, Android hides other apps' windows while Spaces is open | Emulator: a test overlay disappeared over Spaces and came back on the home screen |
+| A build dependency or the Gradle download is swapped | The build stops unless every SHA-256 matches | A wrong checksum for each one stopped the build |
 | Another app reads the staged APK | The file provider is private and gives the installer read-only access to one file | Emulator for access rights |
 | Another app sends Spaces commands | The main screen ignores incoming data, and the setup screens accept calls only from Android | Code |
 | Profile data leaks through backups | Backup and device transfer are off | Code |
@@ -33,8 +35,8 @@ Spaces relies on Android to separate profiles, verify signatures and confirm ins
 | Risk | Why it matters | Plan |
 | --- | --- | --- |
 | While one install is allowed, another app in the work profile could ask for one too | Android's block covers the whole profile. That app would still need Android's permission and your confirmation | Install through Android's package installer sessions, so the window can be shorter |
-| Another app draws over "Allow this install" | You could be tricked into tapping it. Android would still ask you to confirm | Hide other apps' overlays while Spaces is open, on Android 12 and later |
-| A build dependency or the Gradle download is swapped | Versions are fixed, but their checksums are not verified | Add checksum verification for both |
+| On Android 11, another app can still draw over "Allow this install" | You could be tricked into tapping it. Android would still ask you to confirm | Ignore taps while something covers the screen, or require Android 12 |
+| A dependency was already bad when its checksum was recorded | Checksums prove a file has not changed since then, not that it was safe | Review each update, and check publisher signatures where they exist |
 | Removing the work profile erases its apps and data | Android can do this from Settings, outside Spaces | Warn clearly, and never describe settings export as a backup |
 | Someone holding your unlocked phone opens Spaces | They could freeze apps or allow an install | Optional screen lock check for sensitive actions |
 | A debug build is used as if it were a release | Debug builds let a connected computer read the app's private files | Publish only signed release builds |

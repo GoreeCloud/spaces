@@ -23,6 +23,7 @@ None of these is integrated yet. All six must be connected and tested, or shown 
 | Permission to request installs | Open Android's installer with a reviewed APK | You grant it, and Android confirms each install |
 | File sharing between apps | Give the installer one reviewed file | Read-only and withdrawn afterward |
 | Scheduled jobs | Turn the install block back on after about 10 minutes | Android chooses the exact time |
+| Permission to hide overlays | Keep other apps from drawing over Spaces | Android 12 and later, only while Spaces is open |
 | Permission to run at startup | Keep that job after a restart | Used for nothing else |
 
 ## Libraries

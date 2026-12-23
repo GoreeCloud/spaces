@@ -37,4 +37,15 @@ You need JDK 21 and Android SDK 36. The Gradle wrapper is included.
 ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 ```
 
+The build checks the SHA-256 of everything it downloads. The list covers Linux; on another system, the build stops at Android's `aapt2` tool until you add its checksum.
+
+When you change a dependency, regenerate the list from an empty cache and review every changed line:
+
+```sh
+rm gradle/verification-metadata.xml
+GRADLE_USER_HOME=$(mktemp -d) ./gradlew --write-verification-metadata sha256 \
+  :app:testDebugUnitTest :app:assembleDebug :app:lintDebug \
+  :qa-fixture:assembleDebug :app:assembleDebugAndroidTest
+```
+
 The tests in `tests/` run only on a disposable emulator in hosted CI. They refuse to run anywhere else.
