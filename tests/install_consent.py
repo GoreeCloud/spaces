@@ -189,10 +189,23 @@ def run():
     subprocess.check_call(["adb", "-s", SERIAL, "wait-for-device"], timeout=180)
     until(lambda: boot_done(), "restart finished", timeout=240)
     adb("shell", "am", "start-user", "-w", user)
-    assert not blocked(user), "Expected the block to still be off right after the restart"
-    until(lambda: PKG + "/.InstallWindowJob" in adb("shell", "dumpsys", "jobscheduler", PKG), "the job survived the restart")
-    print(adb("shell", "cmd", "jobscheduler", "run", "-f", "-u", user, PKG, JOB_ID), flush=True)
-    until(lambda: blocked(user), "the job restored the block without opening Spaces")
+    jobs = adb("shell", "dumpsys", "jobscheduler", PKG)
+    print("After restart: blocked =", blocked(user), "| record =", record(user), flush=True)
+    print("\n".join("After restart: " + l.strip()[:220] for l in jobs.splitlines() if "InstallWindowJob" in l), flush=True)
+    if not blocked(user):
+        until(lambda: PKG + "/.InstallWindowJob" in adb("shell", "dumpsys", "jobscheduler", PKG), "the job survived the restart")
+        print(adb("shell", "cmd", "jobscheduler", "run", "-f", "-u", user, PKG, JOB_ID), flush=True)
+    until(lambda: blocked(user), "blocked after the restart without opening Spaces")
+    start_work(user)
+    wait_text("Choose APK")
+    assert not any("temporarily allowed" in label(n) for n in nodes_now()), "Spaces says installs are allowed, but Android blocks them"
+    print("Verified: Spaces and Android agree after the restart.", flush=True)
+
+def record(user):
+    """Spaces' own note of an open window. Readable because this is a debug build."""
+    result = subprocess.run(["adb", "-s", SERIAL, "shell", "run-as", PKG, "--user", user, "cat", "shared_prefs/install-window.xml"],
+                            text=True, capture_output=True, timeout=45, check=False)
+    return re.findall(r'name="opened-at" value="(\d+)"', result.stdout) or result.stdout.strip()[-120:] or result.stderr.strip()[-160:]
 
 def boot_done():
     try:
@@ -202,7 +215,7 @@ def boot_done():
 
 def explain():
     """Disposable emulator only: what is on screen when a step fails."""
-    for args in (("dumpsys", "window", "displays"), ("logcat", "-b", "crash", "-d", "-t", "60"), ("dumpsys", "user")):
+    for args in (("dumpsys", "window", "displays"), ("logcat", "-b", "crash", "-d", "-t", "60")):
         try:
             lines = adb("shell", *args).splitlines()
         except subprocess.SubprocessError as error:

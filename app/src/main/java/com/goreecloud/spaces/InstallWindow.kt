@@ -19,6 +19,8 @@ internal object InstallWindowPolicy {
  * Android blocks unknown-source installs by default in a profile that an app owns, and records the
  * restriction against that owner. This class lifts only that restriction, only in the profile Spaces
  * owns, and only after the person asks. It never touches restrictions set by anyone else.
+ *
+ * The screen and the scheduled job use separate instances, so every change holds one shared lock.
  */
 internal class InstallWindow(private val context: Context) {
     private val prefs = context.getSharedPreferences("install-window", Context.MODE_PRIVATE)
@@ -31,7 +33,7 @@ internal class InstallWindow(private val context: Context) {
     fun ownProtection(): Boolean = context.role() == SpaceRole.OWNED_WORK &&
         context.policy().getUserRestrictions(context.admin()).getBoolean(RESTRICTION)
 
-    fun open(now: Long = System.currentTimeMillis()): Boolean {
+    fun open(now: Long = System.currentTimeMillis()): Boolean = synchronized(LOCK) {
         if (!ownProtection()) return false
         // Record before lifting: a crash in between leaves a stale record, never an untracked opening.
         if (!prefs.edit().putLong(OPENED_AT, now).commit()) return false
@@ -44,7 +46,7 @@ internal class InstallWindow(private val context: Context) {
     }
 
     /** Restores the protection and forgets the window only after Android reports the restriction again. */
-    fun close(): Boolean {
+    fun close(): Boolean = synchronized(LOCK) {
         if (!isOpen()) return true
         if (context.role() != SpaceRole.OWNED_WORK) return false
         return try {
@@ -58,9 +60,12 @@ internal class InstallWindow(private val context: Context) {
         } catch (_: RuntimeException) { false }
     }
 
-    /** Closes an overdue window when Spaces opens, in case the scheduled job has not run. */
-    fun reconcile(now: Long = System.currentTimeMillis()): Boolean =
-        if (isOpen() && InstallWindowPolicy.expired(prefs.getLong(OPENED_AT, 0), now)) close() else true
+    /** Matches the record to the facts: closes an overdue window, or one whose block is already back. */
+    fun reconcile(now: Long = System.currentTimeMillis()): Boolean = synchronized(LOCK) {
+        val stale = isOpen() &&
+            (InstallWindowPolicy.expired(prefs.getLong(OPENED_AT, 0), now) || ownProtection())
+        if (stale) close() else true
+    }
 
     private fun scheduleClose(): Boolean = jobs.schedule(
         JobInfo.Builder(JOB_ID, ComponentName(context, InstallWindowJob::class.java))
@@ -71,6 +76,7 @@ internal class InstallWindow(private val context: Context) {
     ) == JobScheduler.RESULT_SUCCESS
 
     private companion object {
+        val LOCK = Any()
         const val OPENED_AT = "opened-at"
         const val JOB_ID = 1001
         const val RESTRICTION = UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES

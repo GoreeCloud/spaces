@@ -46,6 +46,9 @@ class ImportQaRunner : Instrumentation() {
             check(window.reconcile() && !window.isOpen()) { "Overdue window stayed open" }
             check(importer.access() == InstallAccess.OWN_PROTECTION) { "Protection not restored after expiry" }
             check(window.close()) { "Closing twice must be harmless" }
+            check(window.open())
+            targetContext.policy().addUserRestriction(targetContext.admin(), android.os.UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
+            check(window.reconcile() && !window.isOpen()) { "Record kept although the block is back" }
         } finally {
             window.close()
         }
