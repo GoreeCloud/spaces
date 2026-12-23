@@ -9,7 +9,7 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 
-from profile_smoke import ACTIVITY, ADMIN, PKG, adb, click_text, dump_nodes, wait_text
+from profile_smoke import ACTIVITY, ADMIN, PKG, adb, click_text, dump_nodes, start, wait_text
 
 SETUP_PACKAGE = "com.android.managedprovisioning"
 # Buttons that move Android's setup forward. Anything else on screen fails the test with a dump.
@@ -30,6 +30,17 @@ def screen():
 def tap(node):
     x1, y1, x2, y2 = (int(v) for v in re.findall(r"\d+", node.get("bounds", "")))
     adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+
+def wait_focus(user, timeout=40):
+    expected = "u" + user + " " + PKG + "/" + PKG + ".MainActivity"
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        focus = [l for l in adb("shell", "dumpsys", "window", "displays").splitlines() if "mCurrentFocus" in l]
+        if any(expected in l for l in focus):
+            print("Verified focus: Spaces in user " + user, flush=True)
+            return
+        time.sleep(2)
+    raise AssertionError("Work copy of Spaces did not open")
 
 def request_setup():
     adb("shell", "am", "force-stop", "--user", "0", PKG)
@@ -133,6 +144,10 @@ def run():
     wait_text("Spaces is also in your work profile")
     assert not any(n.get("text") == "Set up work profile" for n in dump_nodes()), "Setup offered twice"
     click_text("Open work Spaces")
+    # UI Automator cannot read this window when Android started the work process during setup,
+    # so take the focus from the window manager, then read the screen from a fresh process.
+    wait_focus(user)
+    start(user, ACTIVITY)
     wait_text("Spaces is the profile owner")
     print("Verified: Android's consent screens create a profile that Spaces owns.", flush=True)
 
