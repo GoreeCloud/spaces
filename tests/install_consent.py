@@ -124,6 +124,17 @@ def start_work(user):
     adb("shell", "am", "start", "-W", "--user", user, "-n", ACTIVITY)
     wait_text("Spaces is the profile owner")
 
+def shell_id():
+    try:
+        return adb("shell", "id", "-u")
+    except subprocess.SubprocessError:
+        return ""
+
+def switch_shell(command, expected):
+    # The connection drops while adbd restarts, so the user ID decides, not the exit code.
+    subprocess.run(["adb", "-s", SERIAL, command], timeout=60, check=False)
+    until(lambda: shell_id() == expected, "test shell runs as user " + expected)
+
 def prepare():
     adb("install", "app/build/outputs/apk/debug/app-debug.apk")
     adb("shell", "input", "keyevent", "82")
@@ -136,15 +147,12 @@ def prepare():
     adb("shell", "am", "start-user", "-w", user)
     # Root is used only to place the synthetic file. The rest of the test runs without it.
     folder = "/data/media/" + user + "/Download"
-    adb("root")
-    subprocess.check_call(["adb", "-s", SERIAL, "wait-for-device"], timeout=60)
+    switch_shell("root", "0")
     adb("push", FIXTURE_APK, folder + "/" + FILE_NAME)
     adb("shell", "chown", "media_rw:media_rw", folder + "/" + FILE_NAME)
     print(adb("shell", "content", "call", "--user", user, "--uri", "content://media", "--method", "scan_file",
               "--arg", "/storage/emulated/" + user + "/Download/" + FILE_NAME), flush=True)
-    adb("unroot")
-    subprocess.check_call(["adb", "-s", SERIAL, "wait-for-device"], timeout=60)
-    until(lambda: adb("shell", "id", "-u") == "2000", "root is off again")
+    switch_shell("unroot", "2000")
     return user
 
 def run():
