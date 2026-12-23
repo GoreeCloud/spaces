@@ -157,6 +157,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         // Keeps the clock and battery readable on a light or dark page.
         enableEdgeToEdge()
+        // The page reaches the bottom edge in one color, so Android's extra tint there is not needed.
+        window.isNavigationBarContrastEnforced = false
         super.onCreate(savedInstanceState)
         // Other apps must not cover a button here. Android 11 offers no way to hide their windows.
         if (android.os.Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(true)
@@ -200,7 +202,7 @@ class MainActivity : ComponentActivity() {
                         }, style=MaterialTheme.typography.titleMedium)
                         if (notice.isNotEmpty()) Text(notice, color=MaterialTheme.colorScheme.primary)
                         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick={refresh()}, enabled=!busy) { Text("Refresh") }
+                            SecondaryButton(onClick={refresh()}, enabled=!busy) { Text("Refresh") }
                             TextButton(onClick={showHelp=true}) { Text("Support") }
                         }
                         if (busy || importBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -213,7 +215,7 @@ class MainActivity : ComponentActivity() {
                                 Button(onClick={confirm=true}, enabled=current.provision && !busy) { Text("Set up work profile") }
                                 if (!current.provision) Text("Setup unavailable: Android policy or another visible profile prevents safe provisioning.")
                             }
-                            OutlinedButton(onClick={
+                            SecondaryButton(onClick={
                                 exporting=true
                                 scope.launch {
                                     exportCatalog=withContext(Dispatchers.IO) { try { exporter.catalog() } catch (_: Exception) { emptyList() } }
@@ -231,7 +233,7 @@ class MainActivity : ComponentActivity() {
                             }, enabled=!busy && !importBusy && importReview == null) { Text("Choose APK") }
                             if (windowOpen) {
                                 Text("APK installs are temporarily allowed in this work profile.")
-                                OutlinedButton(onClick={lifecycleScope.launch { endInstallWindow() }}) { Text("Block APK installs now") }
+                                SecondaryButton(onClick={lifecycleScope.launch { endInstallWindow() }}) { Text("Block APK installs now") }
                             }
                             if(current.affiliatedInstall) {
                             Text("Install an existing package in this affiliated profile.")

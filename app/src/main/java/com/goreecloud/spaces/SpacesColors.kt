@@ -1,8 +1,15 @@
 package com.goreecloud.spaces
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
 /**
  * Slate and green, from the approved icon. Slate is the page and its text; green marks what can be tapped.
@@ -49,3 +56,12 @@ internal object SpacesColors {
         surfaceContainerHighest = Color(0xFF313D4C),
     )
 }
+
+/** Material draws outlined buttons in gray with a faint border. Here they are green, with a border that is easy to see. */
+@Composable
+internal fun SecondaryButton(onClick: () -> Unit, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) = OutlinedButton(
+    onClick = onClick, enabled = enabled,
+    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+    border = if (enabled) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else ButtonDefaults.outlinedButtonBorder(false),
+    content = content,
+)

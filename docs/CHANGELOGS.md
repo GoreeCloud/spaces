@@ -12,6 +12,7 @@ There are no releases yet. These are development versions.
 
 - Opening Spaces in dark mode no longer starts with a white screen.
 - The clock and battery at the top now suit a light or dark page.
+- Outlined buttons have a border that is easy to see.
 
 ## 0.1.0-dev.5 (build 5) — December 23, 2026
 

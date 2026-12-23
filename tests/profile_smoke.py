@@ -84,6 +84,24 @@ def save_light_and_dark(name, expected):
     time.sleep(3)
     wait_text(expected)
 
+def light_navigation_requested():
+    """Whether the focused window asks Android for dark navigation buttons, as a light page needs."""
+    focus = re.search(r"mCurrentFocus=Window\{(\w+)", adb("shell", "dumpsys", "window")).group(1)
+    blocks = re.split(r"(?=^  Window #\d+ )", adb("shell", "dumpsys", "window", "windows"), flags=re.M)
+    own = next(b for b in blocks if "Window{" + focus in b.split("\n", 1)[0])
+    return "LIGHT_NAVIGATION_BARS" in own
+
+def check_navigation_buttons():
+    """Spaces must ask for buttons that suit its page. Android's own Settings is photographed for comparison."""
+    assert light_navigation_requested(), "Light page did not ask for dark navigation buttons"
+    adb("shell", "am", "start", "-W", "--user", "0", "-a", "android.settings.SETTINGS")
+    time.sleep(4)
+    print("Settings asks for dark navigation buttons:", light_navigation_requested(), flush=True)
+    save_screen("settings-light")
+    adb("shell", "am", "force-stop", "--user", "0", "com.android.settings")
+    adb("shell", "am", "start", "-W", "--user", "0", "-n", ACTIVITY)
+    wait_text("Export an app APK")
+
 def show_app_drawer():
     """Android's own launcher must list Spaces with its icon."""
     adb("shell", "input", "keyevent", "HOME")
@@ -138,6 +156,7 @@ def main():
     wait_text("Set up work profile")
     wait_text("Export an app APK")
     save_light_and_dark("personal", "Export an app APK")
+    check_navigation_buttons()
     adb("install", "qa-fixture/build/outputs/apk/debug/qa-fixture-debug.apk")
     start("0", COUNTER)
     wait_text("QA counter: 0")
