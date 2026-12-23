@@ -156,6 +156,8 @@ class MainActivity : ComponentActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Other apps must not cover a button here. Android 11 offers no way to hide their windows.
+        if (android.os.Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(true)
         // Restore only previously handed-off metadata, not permission or an install request.
         // A pending review must be selected and reviewed again after recreation.
         handedOff = savedInstanceState?.getBundle("spaces.pending.install")?.let {
