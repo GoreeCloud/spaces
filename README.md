@@ -1,20 +1,40 @@
 # GoreeCloud Spaces
+
 **One device. Many spaces.**
 
-Native Android work-profile and application isolation manager. Kotlin + Jetpack Compose, Apache-2.0, Android 11+. Development preview; not a release.
+Spaces is a native Android app that sets up and manages a work profile, so you can keep separate copies of apps with separate data. It is written in Kotlin and Jetpack Compose, runs on Android 11 and later, works offline, and is licensed under Apache-2.0.
 
-Initial source scope: Android-consented work-profile provisioning, profile ownership detection, open eligible other instance, affiliated profile-owner install-existing request, user-selected APK handoff to the system installer, and suspend/thaw eligible non-system launchable apps in the owned profile. Personal-profile single-APK export to a user-selected document is available in source. Transfer via Android-approved file sharing and install in work Spaces; automatic cross-profile transfer and split APK support are not implemented. APK export is bounded to 512 MiB and reports a SHA-256 receipt; it does not copy app data or independently authenticate the package signer. No cross-profile arbitrary calls, root, ADB requirement, network permission, analytics, cloud or profile removal. Android may deny installation or suspension. Not unlimited cloning. Provisioning, physical device compatibility and all six MIPS require qualification; no Stable claim.
+This is a development preview, not a release. Do not install it on a phone that already has a work profile.
 
-Build: JDK 21, Android SDK 36, Gradle 9.4.1, `./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug`. Debug only; do not install on an existing managed profile. Use isolated disposable emulator.
+## What it does today
 
-APK export now checks destination readback against the source SHA-256 receipt; a failed readback must be treated as an unverified output. The disposable hosted QA fixture tests independent per-profile counters and actual freeze/thaw via the Spaces UI. This fixture is not shipped with the app, and shell-created QA profiles do not validate production provisioning consent.
+- **Sets up a work profile** through Android's own consent screens. It never takes over a profile that another administrator manages.
+- **Freezes and thaws apps** in the profile it owns. Android keeps the app's data.
+- **Exports an app's APK** from the personal side to a file you choose. It covers single-APK apps up to 512 MiB, reads the copy back, and shows its SHA-256.
+- **Reviews an APK** on the work side before installing it. You see the package, version, SHA-256 and reported signer fingerprints, and can compare an expected SHA-256.
+- **Hands a reviewed APK to Android's installer.** Android still asks you to confirm. Afterward, Spaces compares the installed version and signer with the review.
 
-Work-side APK import now stages a bounded private copy, displays package/version/digest and reported signer fingerprints, optionally compares an expected SHA-256, and grants only the reviewed URI to the system installer. Android remains the installation authority. No silent install, split APK import or independently established signer trust.
+## How installs stay blocked by default
 
-Disposable hosted instrumentation tests exercise the actual work-side staging, package metadata, readback, digest mismatch, tampering, malformed APK cleanup and system-installer intent resolution. The test APK embeds only the synthetic fixture and is not shipped. This does not automate or verify actual Android installation consent.
+Android blocks APK installs from outside an app store in any work profile an app owns. Spaces keeps that block on. When you review an APK, you can allow that one install. The block returns when the installer finishes, when you cancel, or after about 10 minutes.
 
-After a successful Android installer result, Spaces compares the visible work-profile package version and current signer fingerprints with the reviewed APK. Cancellation, mismatched metadata, and package visibility failures are reported separately. Matching metadata does not prove byte-identical installation or that a new install occurred.
+Spaces only lifts the block it holds itself. If your phone or another administrator restricts installs, Spaces says so and leaves that alone.
 
-Installer handoff metadata can survive Android activity recreation through validated saved state. Spaces never automatically repeats an installation or restores URI authority; pending reviews must be selected again. Runtime recreation and process-death recovery remain unqualified.
+## Limits
 
-APK review is now independent of permission to request installation. Device/profile restrictions and per-source authorization are checked before handoff. The disposable QA gate reports review integrity separately and still fails if installer authorization is blocked; it never changes profile policy.
+- Split APKs and automatic copying between profiles are not implemented.
+- A matching version and signer do not prove that the installed file is byte-for-byte the one you reviewed.
+- Signer fingerprints are reported, not independently trusted.
+- If the phone restarts while installs are allowed, the block returns the next time you open Spaces.
+
+See [implemented features](docs/IMPLEMENTED%20FEATURES.md) for what has been tested, and the [roadmap](docs/ROADMAP.md) for what comes next.
+
+## Build
+
+You need JDK 21 and Android SDK 36. The Gradle wrapper is included.
+
+```sh
+./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+```
+
+`tests/profile_smoke.py` runs only on a disposable emulator in hosted CI. It refuses to run anywhere else.

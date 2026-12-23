@@ -9,7 +9,7 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 
-from profile_smoke import ACTIVITY, ADMIN, PKG, adb, click_text, dump_nodes, start, wait_text
+from profile_smoke import ACTIVITY, ADMIN, PKG, adb, click_text, dump_nodes, wait_text
 
 SETUP_PACKAGE = "com.android.managedprovisioning"
 # Buttons that move Android's setup forward. Anything else on screen fails the test with a dump.
@@ -41,6 +41,23 @@ def wait_focus(user, timeout=40):
             return
         time.sleep(2)
     raise AssertionError("Work copy of Spaces did not open")
+
+def work_pids(user):
+    rows = [l.split() for l in adb("shell", "ps", "-A", "-o", "USER,PID,NAME").splitlines()]
+    return {r[1] for r in rows if len(r) == 3 and r[0].startswith("u" + user + "_") and r[2] == PKG}
+
+def replace_process(user, timeout=60):
+    """Android refuses to force-stop a profile owner, so send it to the background and reclaim it."""
+    before = work_pids(user)
+    assert before, "Work copy of Spaces is not running"
+    adb("shell", "input", "keyevent", "HOME")
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        adb("shell", "am", "kill", "--user", user, PKG)
+        if not before & work_pids(user):
+            return
+        time.sleep(3)
+    raise AssertionError("Work process was not replaced")
 
 def request_setup():
     adb("shell", "am", "force-stop", "--user", "0", PKG)
@@ -145,9 +162,10 @@ def run():
     assert not any(n.get("text") == "Set up work profile" for n in dump_nodes()), "Setup offered twice"
     click_text("Open work Spaces")
     # UI Automator cannot read this window when Android started the work process during setup,
-    # so take the focus from the window manager, then read the screen from a fresh process.
+    # so take the focus from the window manager, then read the screen from a new process.
     wait_focus(user)
-    start(user, ACTIVITY)
+    replace_process(user)
+    adb("shell", "am", "start", "-W", "--user", user, "-n", ACTIVITY)
     wait_text("Spaces is the profile owner")
     print("Verified: Android's consent screens create a profile that Spaces owns.", flush=True)
 
