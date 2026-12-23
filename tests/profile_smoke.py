@@ -71,6 +71,37 @@ def save_screen(name):
     with open(os.path.join(folder, name + ".png"), "wb") as out:
         subprocess.run(["adb", "-s", SERIAL, "exec-out", "screencap", "-p"], stdout=out, timeout=45, check=True)
 
+def save_light_and_dark(name, expected):
+    """The same screen in both appearances. Leaves the emulator in light."""
+    save_screen(name + "-light")
+    adb("shell", "cmd", "uimode", "night", "yes")
+    try:
+        time.sleep(3)
+        wait_text(expected)
+        save_screen(name + "-dark")
+    finally:
+        adb("shell", "cmd", "uimode", "night", "no")
+    time.sleep(3)
+    wait_text(expected)
+
+def light_navigation_requested():
+    """Whether the focused window asks Android for dark navigation buttons, as a light page needs."""
+    focus = re.search(r"mCurrentFocus=Window\{(\w+)", adb("shell", "dumpsys", "window")).group(1)
+    blocks = re.split(r"(?=^  Window #\d+ )", adb("shell", "dumpsys", "window", "windows"), flags=re.M)
+    own = next(b for b in blocks if "Window{" + focus in b.split("\n", 1)[0])
+    return "LIGHT_NAVIGATION_BARS" in own
+
+def check_navigation_buttons():
+    """Spaces must ask for buttons that suit its page. Android's own Settings is photographed for comparison."""
+    assert light_navigation_requested(), "Light page did not ask for dark navigation buttons"
+    adb("shell", "am", "start", "-W", "--user", "0", "-a", "android.settings.SETTINGS")
+    time.sleep(4)
+    print("Settings asks for dark navigation buttons:", light_navigation_requested(), flush=True)
+    save_screen("settings-light")
+    adb("shell", "am", "force-stop", "--user", "0", "com.android.settings")
+    adb("shell", "am", "start", "-W", "--user", "0", "-n", ACTIVITY)
+    wait_text("Export an app APK")
+
 def show_app_drawer():
     """Android's own launcher must list Spaces with its icon."""
     adb("shell", "input", "keyevent", "HOME")
@@ -124,6 +155,8 @@ def main():
     wait_text("Personal environment")
     wait_text("Set up work profile")
     wait_text("Export an app APK")
+    save_light_and_dark("personal", "Export an app APK")
+    check_navigation_buttons()
     adb("install", "qa-fixture/build/outputs/apk/debug/qa-fixture-debug.apk")
     start("0", COUNTER)
     wait_text("QA counter: 0")
@@ -160,6 +193,7 @@ def main():
     wait_text("Spaces QA Fixture")
     click_text("Freeze")
     wait_text("Freeze Spaces QA Fixture?")
+    save_screen("freeze-light")
     click_text("Confirm")
     wait_text("Suspended")
     wait_text("Android confirmed the requested operation.")
@@ -172,6 +206,7 @@ def main():
     click_text("Confirm")
     wait_text("Android confirmed the requested operation.")
     wait_text("Available")
+    save_light_and_dark("work", "Spaces QA Fixture")
     start(user, COUNTER)
     wait_text("QA counter: 2")
     print("Verified separate counters and owned-work freeze/thaw with data retained.", flush=True)
