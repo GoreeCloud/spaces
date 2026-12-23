@@ -6,8 +6,8 @@ Nothing on this page is implemented. The order is the current priority.
 | --- | --- | --- |
 | Split APK install | Android's package installer sessions | A signed split set installs together, and a missing or mismatched part is refused |
 | Close the open risks | [Threat model](THREAT%20MODEL.md) | Each one has a tested protection or a recorded decision |
-| Copy an app to the work profile | Split APK install | One guided flow, with your approval on each side, and no app data copied |
-| First-run setup and tips | Approved design | Works with TalkBack and large text, and can be revisited without a reset |
+| Screenshot setting | Settings screen (done) | Block, allow until you leave, or allow, each tested |
+| First-use tips | Setup screen (done) | Work with TalkBack and large text, and can be revisited without a reset |
 | Bug reporting | GoreeCloud issue intake | You can preview and edit a report before it is sent |
 | Pause the work profile | Android support on the device | The actual state is shown after a restart |
 | Safe removal | Pause and state checks | Explains what will be erased, and asks you to confirm |

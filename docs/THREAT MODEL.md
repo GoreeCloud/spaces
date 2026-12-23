@@ -1,6 +1,6 @@
 # Threat model
 
-What could go wrong with Spaces, what stops it, and what is still open. It covers 0.1.0-dev.4. The author wrote and checked it; nobody else has reviewed it.
+What could go wrong with Spaces, what stops it, and what is still open. It covers 0.1.0-dev.7. The author wrote and checked it; nobody else has reviewed it.
 
 ## What Spaces protects
 
@@ -27,6 +27,9 @@ Spaces relies on Android to separate profiles, verify signatures and confirm ins
 | A build dependency or the Gradle download is swapped | The build stops unless every SHA-256 matches | A wrong checksum for each one stopped the build |
 | Another app reads the staged APK | The file provider is private and gives the installer read-only access to one file | Emulator for access rights |
 | Another app sends Spaces commands | The main screen ignores incoming data, and the setup screens accept calls only from Android | Code |
+| Another app hands a file to Work while posing as Personal | Only an app with Spaces' own signature may use that entrance, and it takes only files from Spaces' own provider in the other profile | Emulator: Android refused the test shell. Unit tests for the file's address |
+| Copying takes your data along | Only the app's own file is passed on, read-only, and Personal deletes its temporary copy afterward | Emulator |
+| Spaces removes an app by mistake | Android asks before every removal | Emulator |
 | Profile data leaks through backups | Backup and device transfer are off | Code |
 | Your apps show up in logs | Spaces writes no logs | Code |
 
@@ -35,6 +38,7 @@ Spaces relies on Android to separate profiles, verify signatures and confirm ins
 | Risk | Why it matters | Plan |
 | --- | --- | --- |
 | While one install is allowed, another app in the work profile could ask for one too | Android's block covers the whole profile. That app would still need Android's permission and your confirmation | Install through Android's package installer sessions, so the window can be shorter |
+| An app in Work claims it can receive copied apps too | Android would then ask you which one to use, and that app could get the copied app's file. The file holds no accounts or data. Spaces checks with Android whether the copy really arrived | Look for a way to name the receiver across profiles |
 | On Android 11, another app can still draw over "Allow this install" | You could be tricked into tapping it. Android would still ask you to confirm | Ignore taps while something covers the screen, or require Android 12 |
 | A dependency was already bad when its checksum was recorded | Checksums prove a file has not changed since then, not that it was safe | Review each update, and check publisher signatures where they exist |
 | Removing the work profile erases its apps and data | Android can do this from Settings, outside Spaces | Warn clearly, and never describe settings export as a backup |

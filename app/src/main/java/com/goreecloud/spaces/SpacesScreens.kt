@@ -168,6 +168,7 @@ internal fun PersonalScreen(apps: List<PersonalApp>, hasWork: Boolean, busy: Boo
                 AppRow(app.pkg, app.label, note, MaterialTheme.colorScheme.onSurfaceVariant, false, { show(app) }) {
                     when (app.copy) {
                         CopyState.READY -> FilledTonalButton({ copy(app) }, Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Copy ${app.label} to Work" }, enabled = !busy,
+                            colors = ButtonDefaults.filledTonalButtonColors(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer),
                             contentPadding = PaddingValues(start = 14.dp, end = 16.dp)) { Icon(Glyphs.copy, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("Copy") }
                         CopyState.IN_WORK -> Row(Modifier.padding(end = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                             Icon(Glyphs.briefcase, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)

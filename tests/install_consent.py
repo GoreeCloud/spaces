@@ -128,7 +128,7 @@ def read_details():
     print("Verified: a wrong checksum is reported", flush=True)
     button = [n for n in nodes_now() if label(n) == "Allow and continue" or any(label(c) == "Allow and continue" for c in n.iter("node"))]
     assert any(n.get("enabled") == "false" for n in button), "A wrong checksum did not stop the install"
-    click_label("Cancel")
+    adb("shell", "input", "keyevent", "BACK")
     wait_text("No apps yet")
 
 def in_installer():

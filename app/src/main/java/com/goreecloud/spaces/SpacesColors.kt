@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.sp
 internal object SpacesColors {
     val light = lightColorScheme(
         primary = Color(0xFF0B6B48), onPrimary = Color(0xFFFFFFFF),
-        primaryContainer = Color(0xFFB9F2D6), onPrimaryContainer = Color(0xFF052E1E),
+        primaryContainer = Color(0xFFD8F3E5), onPrimaryContainer = Color(0xFF0A5A3C),
         inversePrimary = Color(0xFF35D08F),
         secondary = Color(0xFF4A5B70), onSecondary = Color(0xFFFFFFFF),
         secondaryContainer = Color(0xFFDCE4ED), onSecondaryContainer = Color(0xFF1B2430),

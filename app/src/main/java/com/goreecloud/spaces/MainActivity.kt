@@ -92,13 +92,19 @@ class MainActivity : ComponentActivity() {
     private val copyResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val sent = outgoing
         outgoing = null
-        lifecycleScope.launch(Dispatchers.IO) { sent?.let(exporter::discard) }
-        if (sent != null) say(when (result.resultCode) {
-            Activity.RESULT_OK -> "${sent.app.label} is in Work now."
-            RESULT_UNSURE -> "Android said it installed ${sent.app.label}, but Spaces could not confirm it. Check Work."
-            else -> "${sent.app.label} was not copied."
-        })
-        refresh()
+        if (sent == null) return@registerForActivityResult refresh()
+        lifecycleScope.launch {
+            // Asks Android, rather than trusting the answer that came back from the other profile.
+            val arrived = withContext(Dispatchers.IO) {
+                exporter.discard(sent)
+                runCatching { engine.snapshot() }.getOrNull()?.also { state = it }?.personal?.any { it.pkg == sent.app.pkg && it.copy == CopyState.IN_WORK } == true
+            }
+            say(when {
+                arrived && result.resultCode == Activity.RESULT_OK -> "${sent.app.label} is in Work now."
+                arrived || result.resultCode == RESULT_UNSURE -> "${sent.app.label} may be in Work, but Spaces could not confirm the copy. Check Work before using it."
+                else -> "${sent.app.label} was not copied."
+            })
+        }
     }
     private fun copyToWork(app: PersonalApp) {
         busy = true

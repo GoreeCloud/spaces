@@ -101,6 +101,18 @@ def save_screen(name):
     with open(os.path.join(folder, name + ".png"), "wb") as out:
         subprocess.run(["adb", "-s", SERIAL, "exec-out", "screencap", "-p"], stdout=out, timeout=45, check=True)
 
+def save_large_text(name, expected):
+    """The same screen at twice the text size. Nothing may crash or disappear."""
+    adb("shell", "settings", "put", "system", "font_scale", "2.0")
+    try:
+        time.sleep(4)
+        wait_text(expected)
+        save_screen(name + "-large-text")
+    finally:
+        adb("shell", "settings", "put", "system", "font_scale", "1.0")
+    time.sleep(4)
+    wait_text(expected)
+
 def save_light_and_dark(name, expected):
     """The same screen in both appearances. Leaves the emulator in light."""
     save_screen(name + "-light")
@@ -134,8 +146,8 @@ def check_navigation_buttons():
 
 def user_state(user):
     """Android's own record of the fixture in one profile."""
-    lines = [l for l in adb("shell", "dumpsys", "package", FIXTURE).splitlines() if l.strip().startswith("User " + user + ":")]
-    assert len(lines) == 1, "Android does not list the app in that profile"
+    lines = [l for l in adb("shell", "dumpsys", "package", FIXTURE).splitlines() if l.strip().startswith("User " + user + ":") and "suspended=" in l]
+    assert len(lines) == 1, "Unexpected record of the app in that profile: " + repr(lines)
     return lines[0]
 
 def show_app_drawer():
@@ -191,6 +203,7 @@ def main():
     wait_text("Give work its own space")
     wait_text("Set up Work")
     save_screen("setup")
+    save_large_text("setup", "Set up Work")
     click_text("Not now")
     wait_text("No apps to copy")
     click_label("Settings")
@@ -231,6 +244,7 @@ def main():
     start("0", ACTIVITY)
     wait_text("In Work")
     save_light_and_dark("personal", "Also in Work")
+    save_large_text("personal", "Bank")
     click_text("Only here")
     wait_gone("Mail")
     assert shows("Copy Bank to Work") and shows("Copy Spaces QA Fixture to Work"), "The filter hides the wrong apps"
@@ -266,6 +280,7 @@ def main():
     wait_text("4 apps, 1 frozen")
     assert "suspended=true" in user_state(user), "Android does not list the app as suspended"
     save_screen("work")
+    save_large_text("work", "Chat")
     click_text("Active")
     wait_gone("Thaw Spaces QA Fixture")
     click_text("All")
