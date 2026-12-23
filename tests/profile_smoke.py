@@ -281,7 +281,7 @@ def main():
     assert "suspended=true" in user_state(user), "Android does not list the app as suspended"
     save_screen("work")
     save_large_text("work", "Chat")
-    click_text("Active")
+    click_label("Active")
     wait_gone("Thaw Spaces QA Fixture")
     click_text("All")
     start("0", COUNTER)

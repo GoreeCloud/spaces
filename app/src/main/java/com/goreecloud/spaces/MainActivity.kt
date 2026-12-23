@@ -156,6 +156,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun review(uri: Uri) {
         busy = true
+        notice = null
         lifecycleScope.launch {
             try {
                 val prepared = withContext(Dispatchers.IO) { importer.prepare(uri) }

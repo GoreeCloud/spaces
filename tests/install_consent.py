@@ -252,6 +252,8 @@ def copy(user):
     adb("shell", "am", "start", "-W", "--user", "0", "-n", ACTIVITY)
     for finish in ("Cancel", "Install"):
         click_label("Copy Spaces QA Fixture to Work")
+        for _ in range(3):
+            print("Copy step:", [label(n) for n in nodes_now() if label(n)], flush=True)
         wait_text("App file checked")
         wait_text("Your account and data stay in Personal.")
         save_screen("copy")
@@ -319,6 +321,11 @@ def explain():
         if args[1] == "window":
             lines = [l for l in lines if "mCurrentFocus" in l]
         print("\n".join("Failure detail: " + l[:240] for l in lines[-110:]), flush=True)
+    log = subprocess.run(["adb", "-s", SERIAL, "logcat", "-d", "-v", "brief", "-t", "4000"], text=True, capture_output=True, timeout=60, check=False).stdout
+    wanted = re.compile(r"goreecloud|ForwardIntent|IntentForwarder|UriGrants|Permission Denial|SecurityException")
+    print("\n".join("Failure log: " + l[:300] for l in log.splitlines() if wanted.search(l))[-9000:], flush=True)
+    print("Failure routes:", adb("shell", "cmd", "package", "query-activities", "--brief", "--user", "0", "-a", "com.goreecloud.spaces.action.COPY_TO_WORK",
+          "-c", "android.intent.category.DEFAULT", "-t", "application/vnd.android.package-archive", "-d", "content://x/y"), flush=True)
     print("Failure screen:", [label(n) for n in nodes_now() if label(n)], flush=True)
 
 def main():
