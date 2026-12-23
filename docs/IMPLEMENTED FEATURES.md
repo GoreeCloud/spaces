@@ -10,10 +10,10 @@ Everything here exists in the source. The "Tested" column says how far each one 
 | Separate app data in each profile | Emulator, with a counter app kept in both profiles | Real third-party apps |
 | Freeze and thaw apps | Emulator, including that data is kept | Restarts |
 | Export a single APK | Unit tests for size limits and readback | Android's file picker and real storage providers |
-| Review an APK before installing | Emulator: details, wrong SHA-256, changed file, invalid file | Choosing the file through Android's picker |
-| Allow one install, then block again | Emulator: blocked, allowed, restored and overdue states. Unit tests for timing | The buttons in the app, the scheduled job running after 10 minutes, and a restart while installs are allowed |
-| Hand off to Android's installer | Emulator: the system installer is found and gets read-only access | Confirming a real install |
-| Check the installed app | Emulator: match, mismatch and canceled results | A real installer result |
+| Review an APK before installing | Emulator: chosen in Android's file picker, details, wrong SHA-256, changed file, invalid file | Cloud storage providers |
+| Allow one install, then block again | Emulator: one tap in the app, then the block returns after canceling, after installing, from the scheduled job after a restart, and after a sudden power loss. Unit tests for timing | Waiting the full 10 minutes; the test triggers the job itself |
+| Hand off to Android's installer | Emulator: canceled once and installed once, in the work profile only | Installers from other phone makers |
+| Check the installed app | Emulator: a real install, plus mismatch and canceled results | Updating an app that is already installed |
 | Install an existing package | Unit tests for who may use it | Any device where Android allows it |
 
 ## Platforms

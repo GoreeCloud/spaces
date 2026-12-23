@@ -22,7 +22,8 @@ None of these is integrated yet. All six must be connected and tested, or shown 
 | Device policy (profile owner) | Create the profile, freeze apps, and hold the install block | Only in the profile Spaces owns |
 | Permission to request installs | Open Android's installer with a reviewed APK | You grant it, and Android confirms each install |
 | File sharing between apps | Give the installer one reviewed file | Read-only and withdrawn afterward |
-| Scheduled jobs | Turn the install block back on after about 10 minutes | Android chooses the exact time, and a restart drops the job |
+| Scheduled jobs | Turn the install block back on after about 10 minutes | Android chooses the exact time |
+| Permission to run at startup | Keep that job after a restart | Used for nothing else |
 
 ## Libraries
 
