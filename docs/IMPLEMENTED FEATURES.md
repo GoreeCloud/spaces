@@ -24,6 +24,6 @@ Android 11 (API 30) and later, by configuration. Only API 36 has been run.
 
 - Split APKs and automatic transfer between profiles are not implemented.
 - On the emulator, Android did not tell Spaces that setup had succeeded. Spaces reads the actual profile state instead.
-- On the emulator, the test's screen reader could not read the work copy of Spaces until it was restarted after setup. TalkBack needs checking there.
+- On the emulator, the test tool could not read the work copy's screen after a real setup, although the app was open and in focus. TalkBack needs checking there.
 - The app has not had a full accessibility review.
 - None of the GoreeCloud platform systems is integrated. See [integrations](INTEGRATIONS.md).
