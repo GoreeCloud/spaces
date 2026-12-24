@@ -4,7 +4,7 @@ import re
 import subprocess
 import time
 
-from freeze_group import until
+from freeze_group import start_home, until
 from profile_smoke import ACTIVITY, ADMIN, FIXTURE, PKG, SERIAL, adb, allow_captures, click_label, click_text, dump_nodes, save_large_text, save_screen, shows, start, wait_text
 
 BANK = FIXTURE + ".bank"
@@ -55,7 +55,7 @@ def copy_back(user):
     allow_captures()
     adb("shell", "appops", "set", "--user", "0", PKG, "REQUEST_INSTALL_PACKAGES", "allow")
     for finish in ("Cancel", "Install"):
-        start(user, ACTIVITY)
+        start_home(user)
         wait_text("1 app")
         if finish == "Install":
             # A frozen app must be copied too, and must stay frozen.
