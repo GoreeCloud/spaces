@@ -2,6 +2,14 @@
 
 There are no releases yet. These are development versions.
 
+## 0.1.0-dev.11 (build 11) — December 24, 2026
+
+**Added**
+
+- **Add an account** in Work. It opens Android's own account screen for Work. Spaces never sees the name or password.
+- **Add a built-in app** to Work, such as the app store, camera or calendar. Android leaves most of them out of a new Work. An app you add this way can be frozen, but not removed, because it is part of your phone.
+- Help explains job and school accounts, and that some employers and schools insist on managing the work profile themselves.
+
 ## 0.1.0-dev.10 (build 10) — December 24, 2026
 
 **Added**
