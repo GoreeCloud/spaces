@@ -49,7 +49,22 @@ class GuardTest {
   assertTrue(Guard.canCopy(SpaceRole.PERSONAL,own,"com.example.app",false))
   assertFalse(Guard.canCopy(SpaceRole.PERSONAL,own,own,false))
   assertFalse(Guard.canCopy(SpaceRole.PERSONAL,own,"com.example.app",true))
-  assertFalse(Guard.canCopy(SpaceRole.OWNED_WORK,own,"com.example.app",false))
+  assertTrue(Guard.canCopy(SpaceRole.OWNED_WORK,own,"com.example.app",false))
+  assertFalse(Guard.canCopy(SpaceRole.OWNED_WORK,own,own,false))
+  assertFalse(Guard.canCopy(SpaceRole.OWNED_WORK,own,"com.example.app",true))
+  assertFalse(Guard.canCopy(SpaceRole.OTHER_WORK,own,"com.example.app",false))
+ }
+ @Test fun personalOnlyTakesWhatWorkHandsOver() {
+  val own="com.goreecloud.spaces"
+  assertTrue(Guard.canReceiveCopy(SpaceRole.PERSONAL,"content","10@$own.reviewed",own,false))
+  assertFalse(Guard.canReceiveCopy(SpaceRole.OWNED_WORK,"content","10@$own.reviewed",own,false))
+  assertFalse(Guard.canReceiveCopy(SpaceRole.PERSONAL,"content","10@$own.reviewed",own,true))
+  assertFalse(Guard.canReceiveCopy(SpaceRole.OTHER_WORK,"content","10@$own.reviewed",own,false))
+  assertFalse(Guard.canReceiveCopy(SpaceRole.PERSONAL,"file","10@$own.reviewed",own,false))
+  for (bad in listOf(null,"","$own.reviewed","10@$own.reviewed.evil","10@media")) assertFalse(Guard.canReceiveCopy(SpaceRole.PERSONAL,"content",bad,own,false))
+  assertTrue(Guard.canImportApk(SpaceRole.PERSONAL,true,"content",true))
+  assertFalse(Guard.canImportApk(SpaceRole.PERSONAL,false,"content",true))
+  assertFalse(Guard.canImportApk(SpaceRole.OTHER_WORK,true,"content",true))
   val max=BoundedApkCopy.MAX_BYTES
   assertTrue(Guard.canTransfer(listOf(1L,2L)) && Guard.canTransfer(listOf(max)))
   for (bad in listOf(emptyList(),listOf(0L),listOf(1L,0L),listOf(max,1L),listOf(max+1),List(129){1L})) assertFalse(Guard.canTransfer(bad))

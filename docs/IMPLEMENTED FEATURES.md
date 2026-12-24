@@ -16,6 +16,10 @@ Everything here exists in the source. The "Tested" column says how far each one 
 | Home-screen buttons | Emulator, with Android's own launcher. Android refused another caller | Other launchers |
 | Several apps at once | Emulator: freeze, thaw, undo and group | Removing several |
 | Allow widgets and connected apps | Emulator: Android records a connected app | An app with widgets, and two copies that really connect |
+| Share, links and files between the spaces | Emulator: Android offers the other space when a choice is on, and no longer when it is off. Its file picker shows both spaces | Sending real files and links end to end |
+| Work contacts in Personal | Emulator: Android's own rule changes with the choice | Real contacts and calls |
+| Copy an app back to Personal | Emulator: canceled, installed, and copied while frozen. Unit tests | Apps from app stores, apps in several files in this direction |
+| Stand-in for contactless payments | Emulator: turns on and off in Personal only | Whether it helps on any real phone. The emulator has no contactless payments |
 | Copy an app from Personal to Work | Emulator: canceled once and installed once, the original kept, the temporary files deleted, anyone else refused. An app in two files arrived complete | Real apps from an app store, and apps larger than a few megabytes |
 | Refuse an app whose files don't belong together | Emulator: a missing part, a repeated part, a part signed by someone else, and a part changed after the review | |
 | See which personal apps are also in Work | Emulator, with five made-up apps, filters and search | Phones with many apps |

@@ -4,7 +4,6 @@ import android.app.admin.DevicePolicyManager
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.CrossProfileApps
 import android.content.pm.LauncherApps
@@ -122,24 +121,25 @@ internal class ProfileEngine(private val context: Context) {
         dpm.setCrossProfilePackages(context.admin(), if (value) now + pkg else now - pkg)
         return more(pkg).connected == value
     }
-    /** Lets this phone's personal Spaces, and only Spaces, hand an app file to Work. Android carries it across. */
-    fun allowCopies() {
-        if (context.role() != SpaceRole.OWNED_WORK) return
-        val filter = IntentFilter(ACTION_COPY).apply { addCategory(Intent.CATEGORY_DEFAULT); addDataType(APK) }
-        dpm.clearCrossProfileIntentFilters(context.admin())
-        // Despite its name, this flag means: activities in Work may answer requests from Personal, and not the reverse.
-        dpm.addCrossProfileIntentFilter(context.admin(), filter, DevicePolicyManager.FLAG_MANAGED_CAN_ACCESS_PARENT)
-    }
-    /** Android's own forwarder is named explicitly, so no other app can offer to take the file. */
-    fun copyIntent(files: List<Uri>): Intent {
-        check(context.role() == SpaceRole.PERSONAL && files.size in 1..Guard.MAX_PARTS && files.all { it.scheme == "content" })
-        val request = Intent(ACTION_COPY).addCategory(Intent.CATEGORY_DEFAULT).setDataAndType(files.first(), APK)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri("", files.first()).apply { files.drop(1).forEach { addItem(ClipData.Item(it)) } } }
+    /** Android's own forwarder is named explicitly, so no other app can offer to take the files. */
+    private fun forwarded(request: Intent): Intent {
         val forwarder = pm.queryIntentActivities(request, PackageManager.MATCH_DEFAULT_ONLY).map { it.activityInfo }.single { it.packageName == "android" }
         return request.setClassName(forwarder.packageName, forwarder.name)
     }
+    /** Hands one app to Spaces in the other space. */
+    fun copyIntent(files: List<Uri>): Intent {
+        val role = context.role()
+        check(role != SpaceRole.OTHER_WORK && files.size in 1..Guard.MAX_PARTS && files.all { it.scheme == "content" })
+        return forwarded(Intent(if (role == SpaceRole.PERSONAL) ACTION_COPY else ACTION_COPY_BACK).addCategory(Intent.CATEGORY_DEFAULT).setDataAndType(files.first(), APK)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri("", files.first()).apply { files.drop(1).forEach { addItem(ClipData.Item(it)) } } })
+    }
+    fun paymentIntent(on: Boolean): Intent {
+        check(context.role() == SpaceRole.OWNED_WORK)
+        return forwarded(Intent(PaymentSwitch.ACTION).addCategory(Intent.CATEGORY_DEFAULT).putExtra(PaymentSwitch.ON, on))
+    }
     companion object {
         const val ACTION_COPY = "com.goreecloud.spaces.action.COPY_TO_WORK"
+        const val ACTION_COPY_BACK = "com.goreecloud.spaces.action.COPY_TO_PERSONAL"
         private const val APK = "application/vnd.android.package-archive"
     }
 }

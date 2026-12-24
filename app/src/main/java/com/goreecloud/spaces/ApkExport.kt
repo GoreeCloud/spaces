@@ -3,6 +3,7 @@ package com.goreecloud.spaces
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.core.content.FileProvider
 import java.io.File
@@ -46,11 +47,13 @@ internal class OutgoingCopy(val pkg: String, val label: String, val folder: File
 
 internal class ApkExport(private val context: Context) {
     private val outgoing = File(context.cacheDir, "outgoing-apks")
-    private fun copyable(pkg: String): ApplicationInfo = pm.getApplicationInfo(pkg, 0).also {
+    private fun copyable(pkg: String): ApplicationInfo = pm.getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES).also {
+        // A frozen app is still here. One that was removed is not.
+        check(it.flags and ApplicationInfo.FLAG_INSTALLED != 0)
         check(Guard.canCopy(context.role(), context.packageName, it.packageName, it.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0))
     }
     /** Changes whenever the app is updated, so files from two versions cannot be mixed. */
-    private fun state(info: ApplicationInfo) = Pair(pm.getPackageInfo(info.packageName, 0).let { it.longVersionCode to it.lastUpdateTime }, info.apkFiles().map { it.path to it.length() })
+    private fun state(info: ApplicationInfo) = Pair(pm.getPackageInfo(info.packageName, PackageManager.MATCH_UNINSTALLED_PACKAGES).let { it.longVersionCode to it.lastUpdateTime }, info.apkFiles().map { it.path to it.length() })
     fun stage(pkg: String): OutgoingCopy {
         val info = copyable(pkg)
         val before = state(info)

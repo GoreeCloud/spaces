@@ -1,6 +1,6 @@
 # Threat model
 
-What could go wrong with Spaces, what stops it, and what is still open. It covers 0.1.0-dev.12. The author wrote and checked it; nobody else has reviewed it.
+What could go wrong with Spaces, what stops it, and what is still open. It covers 0.1.0-dev.13. The author wrote and checked it; nobody else has reviewed it.
 
 ## What Spaces protects
 
@@ -40,6 +40,9 @@ Spaces relies on Android to separate profiles, verify signatures and confirm ins
 | Spaces watches how you use your phone | It asks Android which apps in Work are in use only when it is about to freeze the group, only if you turned that on, and keeps nothing. Android's usage access is off until you allow it, and Spaces has no network permission | Emulator: without access the choice stays off. Code |
 | Another app freezes or opens your apps through a home-screen button | Only the home screen can run them, on behalf of Spaces | Emulator: Android refused the test shell |
 | A connected app carries data between the spaces | Off for every app until you turn it on for one. Android then asks you as well | Emulator for the setting. Code |
+| Something leaves Work without your say | Sharing, links, files and contacts start off in Spaces, and each has its own switch. Android then passes on only what you pick. Android's own defaults, such as copying text or using the phone's dialer from Work, are not changed | Emulator: nothing crossed before a switch was on |
+| Another app hands Personal a file to install, posing as Work | The same entrance as for copies to Work: only Spaces' own signature, only its own files, and Android asks you | Emulator: Android refused the test shell. Unit tests |
+| Another app turns on the payment stand-in, or mistakes it for a real one | Only Spaces in Work can switch it. It is off by default, says that it can't pay, and refuses every request | Emulator: Android refused the test shell. Code |
 | Your apps show up in logs | Spaces writes no logs | Code |
 
 ## Open risks

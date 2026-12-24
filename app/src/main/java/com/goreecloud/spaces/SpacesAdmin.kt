@@ -14,7 +14,7 @@ internal fun Context.policy() = getSystemService(DevicePolicyManager::class.java
 internal fun Context.role() = Guard.role(getSystemService(UserManager::class.java).isManagedProfile, policy().isProfileOwnerApp(packageName))
 internal fun Context.enableOwnedProfile(): Boolean {
     if (role() != SpaceRole.OWNED_WORK) return false
-    return try { policy().setProfileEnabled(admin()); runCatching { ProfileEngine(this).allowCopies() }; true } catch (_: RuntimeException) { false }
+    return try { policy().setProfileEnabled(admin()); runCatching { Crossings(this).apply() }; true } catch (_: RuntimeException) { false }
 }
 class SpacesAdmin : DeviceAdminReceiver() {
     override fun onProfileProvisioningComplete(context: Context, intent: Intent) {

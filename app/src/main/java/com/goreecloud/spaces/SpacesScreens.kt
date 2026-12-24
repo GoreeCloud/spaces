@@ -339,6 +339,8 @@ internal fun SetupScreen(available: Boolean, notice: @Composable () -> Unit, sta
 private fun BigButton(label: String, enabled: Boolean, onClick: () -> Unit) =
     Button(onClick, Modifier.padding(horizontal = Edge).widthIn(max = 592.dp).fillMaxWidth().heightIn(min = 56.dp), enabled) { Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
 
+/** Where an app is going, and from where. */
+internal enum class Way { TO_WORK, TO_PERSONAL, FILE }
 internal enum class StepState { DONE, NOW, LATER }
 
 @Composable
@@ -358,7 +360,7 @@ private fun Step(state: StepState, title: String, text: String? = null) = Row(Mo
 
 /** One app on its way into Work. The top belongs to where it came from, the rest to Work. */
 @Composable
-internal fun CopyScreen(review: ImportReview?, face: ReviewFace?, fromPersonal: Boolean, access: InstallAccess, busy: Boolean, top: ColorScheme, notice: @Composable () -> Unit,
+internal fun CopyScreen(review: ImportReview?, face: ReviewFace?, way: Way, access: InstallAccess, busy: Boolean, top: ColorScheme, notice: @Composable () -> Unit,
                         cancel: () -> Unit, allow: (String) -> Unit, permission: () -> Unit, install: (String) -> Unit) {
     val name = face?.label ?: "this app"
     var details by rememberSaveable { mutableStateOf(false) }
@@ -372,8 +374,8 @@ internal fun CopyScreen(review: ImportReview?, face: ReviewFace?, fromPersonal: 
                     Row(Modifier.padding(horizontal = Edge), Arrangement.spacedBy(24.dp)) {
                         TileFrame(face?.picture, 92.dp)
                         Column(Modifier.weight(1f)) {
-                            Text(if (fromPersonal) "Copy $name to Work" else "Install $name in Work", Modifier.semantics { heading() }, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineMedium)
-                            Text(if (fromPersonal) "Your account and data stay in Personal." else "From the file you chose.", Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                            Text(when (way) { Way.TO_WORK -> "Copy $name to Work"; Way.TO_PERSONAL -> "Copy $name to Personal"; Way.FILE -> "Install $name in Work" }, Modifier.semantics { heading() }, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineMedium)
+                            Text(when (way) { Way.TO_WORK -> "Your account and data stay in Personal."; Way.TO_PERSONAL -> "Its account and data stay in Work."; Way.FILE -> "From the file you chose." }, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                     Box(Modifier.padding(start = 54.dp, top = 10.dp)) { CopyTrail(62.dp, MaterialTheme.colorScheme.primary, false) }
@@ -381,10 +383,10 @@ internal fun CopyScreen(review: ImportReview?, face: ReviewFace?, fromPersonal: 
             }
             Box(Modifier.padding(start = 54.dp)) { CopyTrail(48.dp, MaterialTheme.colorScheme.primary, true) }
             Row(Modifier.padding(horizontal = Edge).padding(top = 6.dp, bottom = 28.dp), Arrangement.spacedBy(24.dp), Alignment.CenterVertically) {
-                Box(Modifier.size(92.dp).dashedTile(MaterialTheme.colorScheme.primary), Alignment.Center) { Icon(Glyphs.briefcase, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Box(Modifier.size(92.dp).dashedTile(MaterialTheme.colorScheme.primary), Alignment.Center) { Icon(if (way == Way.TO_PERSONAL) Glyphs.person else Glyphs.briefcase, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 Column(Modifier.weight(1f)) {
-                    Text("Work", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge)
-                    Text(if (fromPersonal) "The copy starts fresh, so you sign in again." else "Its data stays apart from Personal.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    Text(if (way == Way.TO_PERSONAL) "Personal" else "Work", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge)
+                    Text(if (way != Way.FILE) "The copy starts fresh, so you sign in again." else "Its data stays apart from Personal.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -393,7 +395,7 @@ internal fun CopyScreen(review: ImportReview?, face: ReviewFace?, fromPersonal: 
                     InstallAccess.OWN_PROTECTION -> Step(if (review == null) StepState.LATER else StepState.NOW, "Allow this install", "Work blocks new apps until you say so. The block comes back afterward, or after about 10 minutes.")
                     InstallAccess.PERMISSION_REQUIRED -> Step(StepState.NOW, "Let Spaces install apps", "Android asks for this once. Turn on “Allow from this source”, then come back.")
                     InstallAccess.ALLOWED -> Step(StepState.DONE, "Install allowed")
-                    else -> Step(StepState.NOW, "Installing is blocked", "Your phone’s rules don’t allow new apps in Work. Spaces can’t change that.")
+                    else -> Step(StepState.NOW, "Installing is blocked", "Your phone’s rules don’t allow new apps here. Spaces can’t change that.")
                 }
                 Step(if (access == InstallAccess.ALLOWED && review != null) StepState.NOW else StepState.LATER, "Confirm in Android")
             }
@@ -530,12 +532,13 @@ private fun ScreenshotChoice(screenshots: GoreeScreenshots) {
 }
 
 @Composable
-internal fun SettingsScreen(screenshots: GoreeScreenshots, appearance: Int?, choose: (Int) -> Unit, freezing: (() -> Unit)?, version: String, help: () -> Unit, report: () -> Unit, about: () -> Unit, back: () -> Unit) = PlainPage("Settings", back,
+internal fun SettingsScreen(screenshots: GoreeScreenshots, appearance: Int?, choose: (Int) -> Unit, freezing: (() -> Unit)?, between: (() -> Unit)?, version: String, help: () -> Unit, report: () -> Unit, about: () -> Unit, back: () -> Unit) = PlainPage("Settings", back,
     { SlidersArt(it.offset(x = 78.dp), MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.background) }) {
     // Work always looks the same, and Android 11 has no per-app choice.
     if (appearance != null) Choice("Appearance", "Spaces only, not the rest of your phone.", listOf("Match phone", "Light", "Dark"), appearance, choose)
     ScreenshotChoice(screenshots)
     if (freezing != null) SettingLine(Glyphs.freeze, "Freezing", open = freezing)
+    if (between != null) SettingLine(Glyphs.swap, "Between the spaces", open = between)
     SettingLine(Glyphs.help, "Help", open = help)
     SettingLine(Glyphs.open, "Report a problem", open = report)
     SettingLine(Glyphs.info, "About Spaces", version, about)
@@ -556,6 +559,7 @@ internal fun HelpScreen(back: () -> Unit) = PlainPage("Help", back, { BubbleArt(
     Answer("Why can’t some apps be copied?", "Apps over 512 MB are too large for now, and a few apps refuse to run as a copy. For apps that came with your phone, open Work, tap +, then Add a built-in app.")
     Answer("What does freezing do?", "The app stops running and stops notifying you, and its icon leaves your app drawer. Its data stays, and thawing brings it all back.")
     Answer("Can apps freeze by themselves?", "Yes. In Work, open Settings, then Freezing. Choose a group of apps, and Spaces freezes them after the screen turns off. To choose several apps at once, hold one in the list.")
+    Answer("Can the two spaces share things?", "Yes. In Work, open Settings, then Between the spaces. You can allow sharing, links, files and contacts. Spaces keeps them off until you do.")
     Answer("How do I use a job or school account?", "Open Work, tap +, then Add an account. Some employers and schools insist on managing the work profile themselves. Their accounts may not work here.")
     Answer("How do I remove Work?", "In Android’s settings, look for the work profile and remove it. That erases every app and file in it.")
 }

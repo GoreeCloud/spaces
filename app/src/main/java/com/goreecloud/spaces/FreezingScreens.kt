@@ -102,7 +102,7 @@ internal data class MoreState(val hasWidgets: Boolean, val widgets: Boolean, val
 
 @Composable
 internal fun MoreScreen(app: AppEntry, more: MoreState, member: Boolean, notice: @Composable () -> Unit, back: () -> Unit,
-                        group: (Boolean) -> Unit, widgets: (Boolean) -> Unit, connect: (Boolean) -> Unit, home: () -> Unit) = Box(Page.background(MaterialTheme.colorScheme.background)) {
+                        group: (Boolean) -> Unit, widgets: (Boolean) -> Unit, connect: (Boolean) -> Unit, home: () -> Unit, copy: (() -> Unit)?) = Box(Page.background(MaterialTheme.colorScheme.background)) {
     Column(Page.verticalScroll(rememberScrollState()).systemBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
             BackRow(back)
@@ -113,11 +113,22 @@ internal fun MoreScreen(app: AppEntry, more: MoreState, member: Boolean, notice:
             Toggle("Connect with Personal", "Lets the two copies of ${app.label} talk to each other, if ${app.label} supports it. Android asks you too.", more.connected, change = connect)
             HorizontalDivider(Modifier.padding(horizontal = Edge, vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
             ActionLine(Glyphs.home, "Put on the home screen", "Thaws it if needed, then opens it", run = home)
+            if (copy != null) ActionLine(Glyphs.copy, "Copy to Personal", "The app only. Its account and data stay here.", run = copy)
             Spacer(Modifier.height(120.dp))
         }
     }
     Box(Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).navigationBarsPadding().padding(bottom = 20.dp)) { notice() }
 }
+
+@Composable
+internal fun BetweenScreen(state: CrossingState, notice: @Composable () -> Unit, back: () -> Unit, change: (CrossingState) -> Unit, payments: (Boolean) -> Unit) =
+    TallPage("Between the spaces", back, 150.dp, { BridgeArt(it.padding(end = 12.dp)) }, notice) {
+        Text("Spaces keeps these off until you turn them on.", Modifier.padding(horizontal = Edge).padding(bottom = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+        Toggle("Share and open links", "Offers apps in the other space when you share something or tap a link.", state.share) { change(state.copy(share = it)) }
+        Toggle("Browse files", "When you open or save a file, you can pick one in the other space. Each file you pick, no more.", state.files) { change(state.copy(files = it)) }
+        Toggle("Show Work contacts in Personal", "For caller names and searches.", state.contacts) { change(state.copy(contacts = it)) }
+        Toggle("Contactless payments in Work", "Some phones only offer a payment app in Work if Personal has one too. This adds a stand-in that can’t pay.", state.payments, change = payments)
+    }
 
 /** Several apps at once. Also used to choose the freeze group. */
 @Composable

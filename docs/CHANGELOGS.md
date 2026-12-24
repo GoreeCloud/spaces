@@ -2,6 +2,21 @@
 
 There are no releases yet. These are development versions.
 
+## 0.1.0-dev.13 (build 13) — December 24, 2026
+
+**Added**
+
+- **Between the spaces**, in Work's settings. Each choice starts off:
+  - Share and open links with apps in the other space.
+  - Open and save files in the other space through Android's own file picker. Spaces needs no access to your files for this.
+  - Show Work contacts in Personal, for caller names and searches.
+  - A stand-in for contactless payments, for phones that only offer a payment app in Work if Personal has one too. It can't pay.
+- **Copy to Personal:** an app in Work can be copied back. Android asks before it installs, and the account and data stay in Work.
+
+**Changed**
+
+- Work contacts no longer show up in Personal by default. Android allows that by itself; Spaces now keeps it off until you turn it on.
+
 ## 0.1.0-dev.12 (build 12) — December 24, 2026
 
 **Added**
