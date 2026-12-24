@@ -390,7 +390,8 @@ def main():
     wait_text("5 apps")
     start(user, ACTIVITY)
     wait_text("Bring in your first app")
-    assert not shows("Add an app to Work") and not shows("Search apps"), "Controls for a list that is empty"
+    assert shows("Add an app to Work"), "An empty Work offers no way to add an account"
+    assert not shows("Search apps"), "Search offered for a list that is empty"
     expect_capture(False, "Work has its own setting")
     allow_captures()
     wait_text("Bring in your first app")
