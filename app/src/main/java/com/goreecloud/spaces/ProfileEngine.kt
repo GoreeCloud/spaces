@@ -14,7 +14,7 @@ import android.os.UserManager
 
 internal enum class CopyState { IN_WORK, READY, UNAVAILABLE }
 internal data class PersonalApp(val pkg: String, val label: String, val copy: CopyState, val singleFile: Boolean)
-internal data class AppEntry(val pkg: String, val label: String, val suspended: Boolean)
+internal data class AppEntry(val pkg: String, val label: String, val frozen: Boolean)
 internal data class ProfileState(val role: SpaceRole, val provision: Boolean, val canOpenOther: Boolean, val apps: List<AppEntry>, val personal: List<PersonalApp>)
 /** The app's main file first, then its other parts. */
 internal fun ApplicationInfo.apkFiles(): List<java.io.File> = (listOf(sourceDir) + splitSourceDirs.orEmpty()).map { java.io.File(it) }
@@ -23,20 +23,22 @@ internal class ProfileEngine(private val context: Context) {
     private val pm = context.packageManager
     private val dpm = context.policy()
     private val cross = context.getSystemService(CrossProfileApps::class.java)
+    /** Frozen apps only show up when removed ones are asked for too. This tells the two apart. */
+    private fun ApplicationInfo.here() = flags and ApplicationInfo.FLAG_INSTALLED != 0
     private fun eligible(): List<ApplicationInfo> =
-        pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), PackageManager.MATCH_DISABLED_COMPONENTS)
+        pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), PackageManager.MATCH_DISABLED_COMPONENTS or PackageManager.MATCH_UNINSTALLED_PACKAGES)
             .map { it.activityInfo.applicationInfo }.distinctBy { it.packageName }
-            .filter { Guard.canSuspend(context.role(), context.packageName, it.packageName,
+            .filter { it.here() && Guard.canFreeze(context.role(), context.packageName, it.packageName,
                 it.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0, true) }
     /** Apps the person installed. Those that came with the phone cannot be copied and are left out. */
     private fun personal(): List<PersonalApp> {
-        val inWork = cross.targetUserProfiles.singleOrNull()?.let { user ->
-            context.getSystemService(LauncherApps::class.java).getActivityList(null, user).map { it.applicationInfo.packageName }.toSet()
-        }.orEmpty()
+        val work = cross.targetUserProfiles.singleOrNull()
+        val launcher = context.getSystemService(LauncherApps::class.java)
+        fun inWork(pkg: String) = work != null && runCatching { launcher.getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES, work) }.getOrNull()?.here() == true
         return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
             .map { it.activityInfo.applicationInfo }.distinctBy { it.packageName }
             .filter { it.packageName != context.packageName && it.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0 }
-            .map { PersonalApp(it.packageName, it.loadLabel(pm).toString(), Guard.copyState(it.packageName in inWork, it.apkFiles().let { f -> f.all { one -> one.canRead() } && Guard.canTransfer(f.map { one -> one.length() }) }), it.splitSourceDirs.isNullOrEmpty()) }
+            .map { PersonalApp(it.packageName, it.loadLabel(pm).toString(), Guard.copyState(inWork(it.packageName), it.apkFiles().let { f -> f.all { one -> one.canRead() } && Guard.canTransfer(f.map { one -> one.length() }) }), it.splitSourceDirs.isNullOrEmpty()) }
             .sortedBy { it.label.lowercase() }
     }
     fun snapshot(): ProfileState {
@@ -45,7 +47,7 @@ internal class ProfileEngine(private val context: Context) {
         val provision = Guard.canProvision(role,
             dpm.isProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE), profiles.size > 1)
         val apps = if (role == SpaceRole.OWNED_WORK) eligible().map {
-            AppEntry(it.packageName, it.loadLabel(pm).toString(), dpm.isPackageSuspended(context.admin(), it.packageName))
+            AppEntry(it.packageName, it.loadLabel(pm).toString(), frozen(it.packageName))
         }.sortedBy { it.label.lowercase() } else emptyList()
         val other = role == SpaceRole.PERSONAL && cross.targetUserProfiles.size == 1
         return ProfileState(role, provision, other, apps, if (role == SpaceRole.PERSONAL) personal() else emptyList())
@@ -59,10 +61,15 @@ internal class ProfileEngine(private val context: Context) {
         val user = cross.targetUserProfiles.single()
         cross.startMainActivity(android.content.ComponentName(context, MainActivity::class.java), user)
     }
-    fun suspend(pkg: String, value: Boolean): Boolean {
+    /** Versions before 0.1.0-dev.10 only suspended an app, which could leave it working in the background. */
+    private fun suspended(pkg: String) = runCatching { dpm.isPackageSuspended(context.admin(), pkg) }.getOrDefault(false)
+    private fun frozen(pkg: String) = dpm.isApplicationHidden(context.admin(), pkg) || suspended(pkg)
+    /** Android stops a hidden app and keeps its data. Nothing can start it until it is shown again. */
+    fun freeze(pkg: String, value: Boolean): Boolean {
         check(context.role() == SpaceRole.OWNED_WORK && eligible().any { it.packageName == pkg })
-        val failed = dpm.setPackagesSuspended(context.admin(), arrayOf(pkg), value)
-        return failed.isEmpty() && dpm.isPackageSuspended(context.admin(), pkg) == value
+        dpm.setApplicationHidden(context.admin(), pkg, value)
+        if (!value && suspended(pkg)) dpm.setPackagesSuspended(context.admin(), arrayOf(pkg), false)
+        return dpm.isApplicationHidden(context.admin(), pkg) == value && (value || !suspended(pkg))
     }
     /** Lets this phone's personal Spaces, and only Spaces, hand an app file to Work. Android carries it across. */
     fun allowCopies() {

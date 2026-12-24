@@ -139,7 +139,7 @@ def run():
     # A second request must be refused now that a profile exists.
     adb("shell", "am", "force-stop", "--user", "0", PKG)
     adb("shell", "am", "start", "-W", "--user", "0", "-n", ACTIVITY)
-    wait_text("Also in Work")
+    wait_text("Your apps will show up here")
     assert not any(n.get("text") == "Set up Work" for n in dump_nodes()), "Setup offered twice"
     click_text("Work")
     # UI Automator cannot read this window after a real setup, and Android will not stop a profile

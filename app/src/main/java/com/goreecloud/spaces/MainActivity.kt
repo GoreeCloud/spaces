@@ -283,9 +283,19 @@ class MainActivity : ComponentActivity() {
     private fun freeze(app: AppEntry) {
         busy = true
         lifecycleScope.launch {
-            val done = withContext(Dispatchers.IO) { try { engine.suspend(app.pkg, !app.suspended) } catch (_: RuntimeException) { false } }
-            if (!done) say("Android did not change ${app.label}.")
-            else say(if (app.suspended) "${app.label} is active again." else "${app.label} is frozen.", "Undo") { freeze(app.copy(suspended = !app.suspended)) }
+            if (!change(app, !app.frozen)) say("Android did not change ${app.label}.")
+            else say(if (app.frozen) "${app.label} is active again." else "${app.label} is frozen.", "Undo") { freeze(app.copy(frozen = !app.frozen)) }
+            busy = false
+            refresh()
+        }
+    }
+    private suspend fun change(app: AppEntry, frozen: Boolean) = withContext(Dispatchers.IO) { try { engine.freeze(app.pkg, frozen) } catch (_: RuntimeException) { false } }
+    /** Android can only open or remove an app that is not frozen. */
+    private fun thawThen(app: AppEntry, next: () -> Unit) {
+        if (!app.frozen) return next()
+        busy = true
+        lifecycleScope.launch {
+            if (change(app, false)) next() else say("Android did not change ${app.label}.")
             busy = false
             refresh()
         }
@@ -383,17 +393,17 @@ class MainActivity : ComponentActivity() {
                 val leave = { route = if (route == Route.HELP || route == Route.ABOUT) Route.SETTINGS else Route.HOME }
                 BackHandler(copying) { cancelImport() }
                 BackHandler(!copying && route != Route.HOME) { leave() }
-                val version = remember { packageManager.getPackageInfo(packageName, 0).let { "${it.versionName} · build ${it.longVersionCode}" } }
+                val version = remember { packageManager.getPackageInfo(packageName, 0).let { "Version ${it.versionName}, build ${it.longVersionCode}" } }
                 when {
                     copying -> CopyScreen(importReview, face, receiving, installAccess, busy, personal, bar, ::cancelImport, ::allowAndContinue, ::openInstallPermission, ::handOff)
-                    route == Route.SETTINGS -> SettingsScreen((application as SpacesApp).screenshots, if (!work && Build.VERSION.SDK_INT >= 31) appearance else null, ::chooseAppearance, version.substringBefore(" ·"),
+                    route == Route.SETTINGS -> SettingsScreen((application as SpacesApp).screenshots, if (!work && Build.VERSION.SDK_INT >= 31) appearance else null, ::chooseAppearance, version.substringAfter(" ").substringBefore(","),
                         { route = Route.HELP }, { web("/issues") }, { route = Route.ABOUT }, leave)
                     route == Route.HELP -> HelpScreen(leave)
                     route == Route.ABOUT -> AboutScreen(version, { web("") }, leave)
                     current == null -> Surface(Modifier.fillMaxSize()) { bar() }
                     current.role == SpaceRole.OTHER_WORK -> OtherWorkScreen()
                     current.role == SpaceRole.OWNED_WORK -> WorkScreen(current.apps, windowOpen, busy, bar, { lifecycleScope.launch { endInstallWindow() } }, ::freeze,
-                        { sheetFor = it }, ::openOther, { sheetFor = Unit }) { route = Route.SETTINGS }
+                        { sheetFor = it }, ::openOther, { sheetFor = Unit }, ::pickFile) { route = Route.SETTINGS }
                     setup -> SetupScreen(current.provision, bar, ::setUp) { setupLater = true; route = Route.HOME }
                     else -> PersonalScreen(current.personal, current.canOpenOther, busy, bar, { if (current.canOpenOther) copyToWork(it) else route = Route.SETUP }, { sheetFor = it },
                         { if (current.canOpenOther) openOther() else route = Route.SETUP }) { route = Route.SETTINGS }
@@ -401,11 +411,11 @@ class MainActivity : ComponentActivity() {
                 val green = MaterialTheme.colorScheme.primary
                 val plain = MaterialTheme.colorScheme.onSurface
                 when (val target = sheetFor) {
-                    is AppEntry -> ActionSheet(target.label, if (target.suspended) "Frozen, with its data kept" else "Its own account and data, apart from Personal", { AppTile(target.pkg, 86.dp, target.suspended) }, listOfNotNull(
-                        if (target.suspended) null else SheetAction(Glyphs.open, "Open", null, green) { openApp(target.pkg, target.label) },
-                        SheetAction(Glyphs.freeze, if (target.suspended) "Thaw" else "Freeze", if (target.suspended) "Lets it run and notify again" else "No running, no notifications, data kept", SpacesColors.ice) { freeze(target) },
-                        SheetAction(Glyphs.info, "App info", null, plain) { appInfo(target.pkg) },
-                        SheetAction(Glyphs.remove, "Remove from Work", "Erases its data in Work. Android asks first.", MaterialTheme.colorScheme.error) { remove(target) })) { sheetFor = null }
+                    is AppEntry -> ActionSheet(target.label, if (target.frozen) "Frozen, with its data kept" else "Its own account and data, apart from Personal", { AppTile(target.pkg, 86.dp, target.frozen) }, listOfNotNull(
+                        SheetAction(Glyphs.open, if (target.frozen) "Thaw and open" else "Open", null, green) { thawThen(target) { openApp(target.pkg, target.label) } },
+                        SheetAction(Glyphs.freeze, if (target.frozen) "Thaw" else "Freeze", if (target.frozen) "Lets it run and notify again" else "Stops it and hides its icon. Its data stays.", SpacesColors.ice) { freeze(target) },
+                        if (target.frozen) null else SheetAction(Glyphs.info, "App info", null, plain) { appInfo(target.pkg) },
+                        SheetAction(Glyphs.remove, "Remove from Work", "Erases its data in Work. Android asks first.", MaterialTheme.colorScheme.error) { thawThen(target) { remove(target) } })) { sheetFor = null }
                     is PersonalApp -> ActionSheet(target.label, when (target.copy) {
                         CopyState.IN_WORK -> "Also in Work, with a separate account and data"
                         CopyState.UNAVAILABLE -> "Too large or not readable, so it can’t be copied"

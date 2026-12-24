@@ -18,12 +18,12 @@ class GuardTest {
  }
  @Test fun suspensionProtectsAdminSystemAndNonLaunchables() {
   val r=SpaceRole.OWNED_WORK
-  assertTrue(Guard.canSuspend(r,"com.goreecloud.spaces","com.example.app",false,true))
-  assertFalse(Guard.canSuspend(r,"com.goreecloud.spaces","com.goreecloud.spaces",false,true))
-  assertFalse(Guard.canSuspend(r,"own","com.example.app",true,true))
-  assertFalse(Guard.canSuspend(r,"own","com.example.app",false,false))
-  assertFalse(Guard.canSuspend(SpaceRole.PERSONAL,"own","com.example.app",false,true))
-  assertFalse(Guard.canSuspend(SpaceRole.OTHER_WORK,"own","com.example.app",false,true))
+  assertTrue(Guard.canFreeze(r,"com.goreecloud.spaces","com.example.app",false,true))
+  assertFalse(Guard.canFreeze(r,"com.goreecloud.spaces","com.goreecloud.spaces",false,true))
+  assertFalse(Guard.canFreeze(r,"own","com.example.app",true,true))
+  assertFalse(Guard.canFreeze(r,"own","com.example.app",false,false))
+  assertFalse(Guard.canFreeze(SpaceRole.PERSONAL,"own","com.example.app",false,true))
+  assertFalse(Guard.canFreeze(SpaceRole.OTHER_WORK,"own","com.example.app",false,true))
  }
  @Test fun installExistingRequiresAffiliationAndOwnership() {
   val own="com.goreecloud.spaces"

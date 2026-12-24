@@ -1,6 +1,7 @@
 package com.goreecloud.spaces
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas as BitmapCanvas
 import android.graphics.drawable.AdaptiveIconDrawable
@@ -15,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,8 +33,10 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalContext
@@ -102,6 +106,92 @@ internal fun CopyTrail(height: Dp, color: Color, arrow: Boolean) = Canvas(Modifi
     }, color, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
+// --- Larger drawings. Decoration only: the words beside them say everything. ---
+
+/** A drawing on its own grid of [w] by [h], shown [width] wide. */
+@Composable
+private fun Art(w: Float, h: Float, width: Dp, modifier: Modifier, draw: DrawScope.() -> Unit) =
+    Canvas(modifier.size(width, width * (h / w))) { scale(size.width / w, Offset.Zero) { draw() } }
+private fun path(data: String) = PathParser().parsePathString(data).toPath()
+private fun pen(width: Float, vararg dash: Float) =
+    Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = if (dash.isEmpty()) null else PathEffect.dashPathEffect(dash))
+
+/** Settings: three sliders. */
+@Composable
+internal fun SlidersArt(modifier: Modifier, strong: Color, page: Color) = Art(240f, 190f, 240.dp, modifier) {
+    for ((x, y, first) in listOf(Triple(110f, 34f, true), Triple(88f, 94f, false), Triple(128f, 154f, true))) {
+        drawRoundRect(if (first) SpacesColors.softSlate else strong, Offset(20f, y - 13f), Size(220f, 26f), CornerRadius(13f))
+        drawCircle(page, 33f, Offset(x, y))
+        drawCircle(if (first) strong else SpacesColors.green, 25f, Offset(x, y))
+    }
+}
+
+/** Help: a question in a speech bubble. */
+@Composable
+internal fun BubbleArt(modifier: Modifier) = Art(250f, 196f, 250.dp, modifier) {
+    drawPath(path("M46 10h170a34 34 0 0 1 34 34v78a34 34 0 0 1 -34 34h-92l-46 40v-40H46a34 34 0 0 1 -34 -34V44a34 34 0 0 1 34 -34z"), SpacesColors.green)
+    drawPath(path("M91 66a27 27 0 1 1 41 23c-10 6 -14 11 -14 20"), SpacesColors.slate, style = pen(15f))
+    drawCircle(SpacesColors.slate, 9.5f, Offset(118f, 131f))
+}
+
+/** Nothing in Work yet: an app on its way to its empty place. */
+@Composable
+internal fun BringArt(modifier: Modifier, accent: Color) = Art(330f, 120f, 330.dp, modifier) {
+    drawRoundRect(SpacesColors.softSlate, Offset(4f, 4f), Size(112f, 112f), CornerRadius(35f))
+    translate(-6.5f, -9.2f) {
+        scale(1.93f, Offset.Zero) {
+            val star = path("M34.5 24L38.03 31.15L45.91 32.29L40.21 37.85L41.55 45.71L34.5 42L27.45 45.71L28.79 37.85L23.09 32.29L30.97 31.15Z")
+            drawPath(star, SpacesColors.slate)
+            drawPath(star, SpacesColors.slate, style = pen(3.5f))
+        }
+    }
+    drawPath(path("M132 60h46"), accent, style = pen(5f, 0.1f, 14f))
+    drawPath(path("M182 44l17 16l-17 16"), accent, style = pen(5f))
+    drawRoundRect(accent, Offset(217f, 7f), Size(106f, 106f), CornerRadius(33f), pen(5f, 15f, 13f))
+    drawRoundRect(accent, Offset(244f, 48f), Size(52f, 36f), CornerRadius(5f), pen(6.5f))
+    drawPath(path("M260 48v-9h20v9M244 65h52"), accent, style = pen(6.5f))
+}
+
+/** Nothing in Personal yet: a shelf with room on it. */
+@Composable
+internal fun ShelfArt(modifier: Modifier, strong: Color) = Art(342f, 132f, 342.dp, modifier) {
+    for (x in listOf(10f, 122f, 234f)) drawRoundRect(SpacesColors.softSlate, Offset(x, 6f), Size(92f, 92f), CornerRadius(29f), pen(5f, 14f, 12f))
+    drawLine(strong, Offset(5f, 124f), Offset(337f, 124f), 10f, StrokeCap.Round)
+}
+
+/** Nothing found: a magnifier over an empty place. */
+@Composable
+internal fun LensArt(modifier: Modifier, strong: Color, glass: Color, accent: Color) = Art(218f, 222f, 186.dp, modifier) {
+    drawCircle(glass, 78f, Offset(92f, 92f))
+    drawCircle(strong, 78f, Offset(92f, 92f), style = Stroke(18f))
+    drawLine(strong, Offset(150f, 150f), Offset(202f, 202f), 26f, StrokeCap.Round)
+    drawRoundRect(accent, Offset(59f, 59f), Size(66f, 66f), CornerRadius(21f), pen(5f, 11f, 10f))
+}
+
+/** Nothing frozen, or everything: a snowflake. */
+@Composable
+internal fun FlakeArt(modifier: Modifier) = Art(200f, 200f, 176.dp, modifier) {
+    drawPath(path("M100 14v172M25.5 57l149 86M174.5 57l-149 86M74 26l26 26l26 -26M74 174l26 -26l26 26M23 90l35 -9.5l-9.5 -35M177 110l-35 9.5l9.5 35M23 110l35 9.5l-9.5 35M177 90l-35 -9.5l9.5 -35"),
+        SpacesColors.ice, style = pen(15f))
+}
+
+/** Work is not available: the outline of a briefcase, locked. */
+@Composable
+internal fun ShutArt(modifier: Modifier) = Art(220f, 190f, 297.dp, modifier) {
+    drawRoundRect(SpacesColors.softSlate, Offset(10f, 50f), Size(200f, 130f), CornerRadius(28f), pen(11f, 27f, 23f))
+    drawPath(path("M72 40V34a18 18 0 0 1 18 -18h40a18 18 0 0 1 18 18v6"), SpacesColors.softSlate, style = pen(11f, 27f, 23f))
+    drawRoundRect(SpacesColors.onSlateSoft, Offset(83f, 106f), Size(54f, 42f), CornerRadius(10f))
+    drawPath(path("M94 106V95a16 16 0 0 1 32 0v11"), SpacesColors.onSlateSoft, style = Stroke(9f))
+}
+
+/** Spaces' own icon, from the same file that the launcher uses. */
+@Composable
+internal fun SpacesIcon(side: Dp, modifier: Modifier) {
+    val context = LocalContext.current
+    val picture = remember { checkNotNull(context.getDrawable(R.mipmap.ic_launcher)).tile(512).asImageBitmap() }
+    Image(picture, null, modifier.size(side).clip(RoundedCornerShape(25)))
+}
+
 /** Draws every app icon as the same rounded tile, whatever mask the launcher uses. */
 internal fun Drawable.tile(px: Int): Bitmap {
     val bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
@@ -119,8 +209,9 @@ internal fun Drawable.tile(px: Int): Bitmap {
     return bitmap
 }
 
+/** A frozen app counts as missing unless it is asked for this way. */
 private fun loadIcon(context: Context, pkg: String): ImageBitmap? =
-    runCatching { context.packageManager.let { it.getApplicationInfo(pkg, 0).loadUnbadgedIcon(it) }.tile(192).asImageBitmap() }.getOrNull()
+    runCatching { context.packageManager.let { it.getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES).loadUnbadgedIcon(it) }.tile(192).asImageBitmap() }.getOrNull()
 
 /** Keeps the shape of the picture but washes it with ice, so a frozen app is easy to spot. */
 private val ice = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
