@@ -31,7 +31,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Route { HOME, SETUP, SETTINGS, HELP, ABOUT }
+private enum class Route { HOME, SETUP, SETTINGS, HELP, ABOUT, BUILT_IN }
 private class Notice(val text: String, val action: String? = null, val run: () -> Unit = {})
 
 /**
@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences("look", MODE_PRIVATE) }
 
     private var state by mutableStateOf<ProfileState?>(null)
+    private var builtIn by mutableStateOf<List<BuiltInApp>>(emptyList())
     private var notice by mutableStateOf<Notice?>(null)
     private var route by mutableStateOf(Route.HOME)
     private var setupLater by mutableStateOf(false)
@@ -71,6 +72,7 @@ class MainActivity : ComponentActivity() {
     private fun refresh() {
         lifecycleScope.launch {
             state = withContext(Dispatchers.IO) { try { engine.snapshot() } catch (_: RuntimeException) { null } }
+            if (route == Route.BUILT_IN) builtIn = withContext(Dispatchers.IO) { runCatching { engine.builtIn() }.getOrDefault(emptyList()) }
             if (state == null) say("Android could not report the state of this space.")
         }
     }
@@ -300,6 +302,17 @@ class MainActivity : ComponentActivity() {
             refresh()
         }
     }
+    private fun addBuiltIn(app: BuiltInApp) {
+        busy = true
+        lifecycleScope.launch {
+            val done = withContext(Dispatchers.IO) { try { engine.addBuiltIn(app.pkg) } catch (_: RuntimeException) { false } }
+            say(if (done) "${app.label} is in Work now." else "Android did not add ${app.label}.")
+            busy = false
+            refresh()
+        }
+    }
+    /** Android's own screen. Spaces never sees a name or a password. */
+    private fun addAccount() = launchOr("Android’s account settings could not be opened.") { Intent(Settings.ACTION_ADD_ACCOUNT) }
     private fun launchOr(message: String, request: () -> Intent?) {
         try { startActivity(checkNotNull(request())) } catch (_: RuntimeException) { say(message) }
     }
@@ -401,6 +414,7 @@ class MainActivity : ComponentActivity() {
                     route == Route.HELP -> HelpScreen(leave)
                     route == Route.ABOUT -> AboutScreen(version, { web("") }, leave)
                     current == null -> Surface(Modifier.fillMaxSize()) { bar() }
+                    route == Route.BUILT_IN && current.role == SpaceRole.OWNED_WORK -> BuiltInScreen(builtIn, busy, bar, ::addBuiltIn, { openApp(it.pkg, it.label) }, leave)
                     current.role == SpaceRole.OTHER_WORK -> OtherWorkScreen()
                     current.role == SpaceRole.OWNED_WORK -> WorkScreen(current.apps, windowOpen, busy, bar, { lifecycleScope.launch { endInstallWindow() } }, ::freeze,
                         { sheetFor = it }, ::openOther, { sheetFor = Unit }, ::pickFile) { route = Route.SETTINGS }
@@ -415,7 +429,8 @@ class MainActivity : ComponentActivity() {
                         SheetAction(Glyphs.open, if (target.frozen) "Thaw and open" else "Open", null, green) { thawThen(target) { openApp(target.pkg, target.label) } },
                         SheetAction(Glyphs.freeze, if (target.frozen) "Thaw" else "Freeze", if (target.frozen) "Lets it run and notify again" else "Stops it and hides its icon. Its data stays.", SpacesColors.ice) { freeze(target) },
                         if (target.frozen) null else SheetAction(Glyphs.info, "App info", null, plain) { appInfo(target.pkg) },
-                        SheetAction(Glyphs.remove, "Remove from Work", "Erases its data in Work. Android asks first.", MaterialTheme.colorScheme.error) { thawThen(target) { remove(target) } })) { sheetFor = null }
+                        // Android cannot remove its own apps. Freezing one does the same without that.
+                        if (target.builtIn) null else SheetAction(Glyphs.remove, "Remove from Work", "Erases its data in Work. Android asks first.", MaterialTheme.colorScheme.error) { thawThen(target) { remove(target) } })) { sheetFor = null }
                     is PersonalApp -> ActionSheet(target.label, when (target.copy) {
                         CopyState.IN_WORK -> "Also in Work, with a separate account and data"
                         CopyState.UNAVAILABLE -> "Too large or not readable, so it can’t be copied"
@@ -425,9 +440,11 @@ class MainActivity : ComponentActivity() {
                         SheetAction(Glyphs.info, "App info", null, plain) { appInfo(target.pkg) },
                         if (!target.singleFile || target.copy == CopyState.UNAVAILABLE) null
                         else SheetAction(Glyphs.save, "Save the app file", "The app only, not your data", plain) { saveFile(target) })) { sheetFor = null }
-                    Unit -> ActionSheet("Add an app", "It gets its own account and data in Work", null, listOf(
+                    Unit -> ActionSheet("Add to Work", "Everything here gets its own data", null, listOf(
                         SheetAction(Glyphs.copy, "Copy from Personal", "Pick one of the apps you already have", green, ::openOther),
-                        SheetAction(Glyphs.file, "Install from a file", "Choose an APK you trust", plain, ::pickFile))) { sheetFor = null }
+                        SheetAction(Glyphs.phone, "Add a built-in app", "Such as the store, camera or calendar", plain) { route = Route.BUILT_IN; refresh() },
+                        SheetAction(Glyphs.file, "Install from a file", "Choose an APK you trust", plain, ::pickFile),
+                        SheetAction(Glyphs.account, "Add an account", "Opens Android’s accounts for Work", plain, ::addAccount))) { sheetFor = null }
                 }
             }
         }

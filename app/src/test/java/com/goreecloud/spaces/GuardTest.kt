@@ -25,6 +25,16 @@ class GuardTest {
   assertFalse(Guard.canFreeze(SpaceRole.PERSONAL,"own","com.example.app",false,true))
   assertFalse(Guard.canFreeze(SpaceRole.OTHER_WORK,"own","com.example.app",false,true))
  }
+ @Test fun onlyMissingBuiltInAppsCanBeAddedToOwnedWork() {
+  val r=SpaceRole.OWNED_WORK
+  assertTrue(Guard.canAddBuiltIn(r,"own","com.example.clock",true,false))
+  assertFalse(Guard.canAddBuiltIn(r,"own","com.example.clock",false,false))
+  assertFalse(Guard.canAddBuiltIn(r,"own","com.example.clock",true,true))
+  assertFalse(Guard.canAddBuiltIn(r,"com.example.own","com.example.own",true,false))
+  assertFalse(Guard.canAddBuiltIn(r,"own","bad name",true,false))
+  assertFalse(Guard.canAddBuiltIn(SpaceRole.PERSONAL,"own","com.example.clock",true,false))
+  assertFalse(Guard.canAddBuiltIn(SpaceRole.OTHER_WORK,"own","com.example.clock",true,false))
+ }
  @Test fun installExistingRequiresAffiliationAndOwnership() {
   val own="com.goreecloud.spaces"
   assertTrue(Guard.canReceiveCopy(SpaceRole.OWNED_WORK,"content","0@$own.reviewed",own))

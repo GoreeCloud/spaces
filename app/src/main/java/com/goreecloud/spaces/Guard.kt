@@ -11,6 +11,8 @@ internal object Guard {
         role == SpaceRole.PERSONAL && platformAllowed && !otherProfiles
     fun canFreeze(role: SpaceRole, ownPackage: String, target: String, system: Boolean, launchable: Boolean) =
         role == SpaceRole.OWNED_WORK && target != ownPackage && !system && launchable && validPackage(target)
+    fun canAddBuiltIn(role: SpaceRole, ownPackage: String, target: String, builtIn: Boolean, inWork: Boolean) =
+        role == SpaceRole.OWNED_WORK && target != ownPackage && builtIn && !inWork && validPackage(target)
     const val MAX_PARTS = 128
     /** Every part must be a readable file, and together they must fit the size limit. */
     fun canTransfer(sizes: List<Long>) = sizes.size in 1..MAX_PARTS && sizes.all { it in 1..BoundedApkCopy.MAX_BYTES } && sizes.sum() <= BoundedApkCopy.MAX_BYTES

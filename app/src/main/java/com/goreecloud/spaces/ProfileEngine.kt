@@ -14,7 +14,9 @@ import android.os.UserManager
 
 internal enum class CopyState { IN_WORK, READY, UNAVAILABLE }
 internal data class PersonalApp(val pkg: String, val label: String, val copy: CopyState, val singleFile: Boolean)
-internal data class AppEntry(val pkg: String, val label: String, val frozen: Boolean)
+internal data class AppEntry(val pkg: String, val label: String, val frozen: Boolean, val builtIn: Boolean = false)
+/** An app that came with the phone. */
+internal data class BuiltInApp(val pkg: String, val label: String, val inWork: Boolean)
 internal data class ProfileState(val role: SpaceRole, val provision: Boolean, val canOpenOther: Boolean, val apps: List<AppEntry>, val personal: List<PersonalApp>)
 /** The app's main file first, then its other parts. */
 internal fun ApplicationInfo.apkFiles(): List<java.io.File> = (listOf(sourceDir) + splitSourceDirs.orEmpty()).map { java.io.File(it) }
@@ -29,7 +31,11 @@ internal class ProfileEngine(private val context: Context) {
         pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), PackageManager.MATCH_DISABLED_COMPONENTS or PackageManager.MATCH_UNINSTALLED_PACKAGES)
             .map { it.activityInfo.applicationInfo }.distinctBy { it.packageName }
             .filter { it.here() && Guard.canFreeze(context.role(), context.packageName, it.packageName,
-                it.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0, true) }
+                it.system() && it.packageName !in added(), true) }
+    private fun ApplicationInfo.system() = flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+    /** Built-in apps that the person added. Others came with Work, and Spaces leaves them alone. */
+    private fun added(): Set<String> = notes.getStringSet("added", null).orEmpty()
+    private val notes = context.getSharedPreferences("built-in", Context.MODE_PRIVATE)
     /** Apps the person installed. Those that came with the phone cannot be copied and are left out. */
     private fun personal(): List<PersonalApp> {
         val work = cross.targetUserProfiles.singleOrNull()
@@ -47,7 +53,7 @@ internal class ProfileEngine(private val context: Context) {
         val provision = Guard.canProvision(role,
             dpm.isProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE), profiles.size > 1)
         val apps = if (role == SpaceRole.OWNED_WORK) eligible().map {
-            AppEntry(it.packageName, it.loadLabel(pm).toString(), frozen(it.packageName))
+            AppEntry(it.packageName, it.loadLabel(pm).toString(), frozen(it.packageName), it.system())
         }.sortedBy { it.label.lowercase() } else emptyList()
         val other = role == SpaceRole.PERSONAL && cross.targetUserProfiles.size == 1
         return ProfileState(role, provision, other, apps, if (role == SpaceRole.PERSONAL) personal() else emptyList())
@@ -60,6 +66,18 @@ internal class ProfileEngine(private val context: Context) {
         check(context.role() != SpaceRole.OTHER_WORK)
         val user = cross.targetUserProfiles.single()
         cross.startMainActivity(android.content.ComponentName(context, MainActivity::class.java), user)
+    }
+    /** Android leaves most of the phone's own apps out of a new Work. */
+    fun builtIn(): List<BuiltInApp> = if (context.role() != SpaceRole.OWNED_WORK) emptyList() else
+        pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), PackageManager.MATCH_UNINSTALLED_PACKAGES)
+            .map { it.activityInfo.applicationInfo }.distinctBy { it.packageName }.filter { it.system() && it.packageName != context.packageName }
+            .map { BuiltInApp(it.packageName, it.loadLabel(pm).toString(), it.here()) }.sortedBy { it.label.lowercase() }
+    fun addBuiltIn(pkg: String): Boolean {
+        val app = builtIn().firstOrNull { it.pkg == pkg }
+        check(Guard.canAddBuiltIn(context.role(), context.packageName, pkg, app != null, app?.inWork == true))
+        dpm.enableSystemApp(context.admin(), pkg)
+        if (builtIn().none { it.pkg == pkg && it.inWork }) return false
+        return notes.edit().putStringSet("added", added() + pkg).commit()
     }
     /** Versions before 0.1.0-dev.10 only suspended an app, which could leave it working in the background. */
     private fun suspended(pkg: String) = runCatching { dpm.isPackageSuspended(context.admin(), pkg) }.getOrDefault(false)
