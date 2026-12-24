@@ -85,7 +85,7 @@ def accept():
         if texts and texts != (seen[-1] if seen else None):
             seen.append(texts)
             print("Setup step:", texts, flush=True)
-        if PKG in packages and any("Also in Work" in t for t in texts):
+        if PKG in packages and any("Your apps will show up here" in t for t in texts):
             print("Setup result message shown:", any("Work is ready" in t for t in texts), flush=True)
             break
         if SETUP_PACKAGE in packages:
