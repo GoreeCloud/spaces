@@ -115,6 +115,52 @@ def save_large_text(name, expected):
     time.sleep(4)
     wait_text(expected)
 
+def captured():
+    """Whether a capture shows the app. Android paints a protected window black."""
+    raw = subprocess.check_output(["adb", "-s", SERIAL, "exec-out", "screencap"], timeout=45)
+    width, height = int.from_bytes(raw[0:4], "little"), int.from_bytes(raw[4:8], "little")
+    pixels = raw[len(raw) - width * height * 4:]
+    middle = [pixels[(y * width + x) * 4:(y * width + x) * 4 + 3] for y in range(height // 5, height * 4 // 5, 40) for x in range(40, width - 40, 40)]
+    return any(p != b"\0\0\0" for p in middle)
+
+def expect_capture(allowed, what):
+    end = time.monotonic() + 30
+    while time.monotonic() < end:
+        if captured() is allowed:
+            print("Verified capture:", what, flush=True)
+            return
+        time.sleep(2)
+    raise AssertionError("Capture is not " + ("allowed: " if allowed else "blocked: ") + what)
+
+def allow_captures():
+    """Pictures of Spaces need its own setting, in each space."""
+    click_label("Settings")
+    click_label("Always")
+    wait_text("Anything in Spaces can be captured")
+    adb("shell", "input", "keyevent", "BACK")
+
+def check_screenshot_setting():
+    """Starts on the personal list. Ends there, with captures allowed for good."""
+    expect_capture(False, "blocked at first use")
+    click_label("Settings")
+    wait_text("Nothing in Spaces can be captured")
+    click_label("Until I leave")
+    expect_capture(True, "allowed at once")
+    adb("shell", "input", "keyevent", "HOME")
+    time.sleep(2)
+    adb("shell", "am", "start", "-W", "--user", "0", "-n", ACTIVITY)
+    wait_text("Nothing in Spaces can be captured")
+    expect_capture(False, "blocked again after leaving")
+    click_label("Always")
+    wait_text("Hide the picture in recent apps")
+    expect_capture(True, "always allowed")
+    click_label("Block")
+    expect_capture(False, "blocked at once")
+    click_label("Always")
+    start("0", ACTIVITY)
+    wait_text("Give work its own space")
+    expect_capture(True, "still allowed after closing Spaces")
+
 def save_light_and_dark(name, expected):
     """The same screen in both appearances. Leaves the emulator in light."""
     save_screen(name + "-light")
@@ -204,6 +250,9 @@ def main():
     adb("shell", "am", "start", "-W", "--user", "0", "-n", ACTIVITY)
     wait_text("Give work its own space")
     wait_text("Set up Work")
+    click_text("Not now")
+    wait_text("No apps to copy")
+    check_screenshot_setting()
     save_screen("setup")
     save_large_text("setup", "Set up Work")
     click_text("Not now")
@@ -263,6 +312,9 @@ def main():
     save_screen("personal-app")
     adb("shell", "input", "keyevent", "BACK")
     adb("shell", "am", "start", "-W", "--user", user, "-n", ACTIVITY)
+    wait_text("3 apps")
+    expect_capture(False, "Work has its own setting")
+    allow_captures()
     wait_text("3 apps")
     click_label("Add an app to Work")
     wait_text("Install from a file")

@@ -6,7 +6,6 @@ Nothing on this page is implemented. The order is the current priority.
 | --- | --- | --- |
 | Install several files you choose | Package installer sessions (done) | You can pick an app's files together, and a wrong set is refused |
 | Close the open risks | [Threat model](THREAT%20MODEL.md) | Each one has a tested protection or a recorded decision |
-| Screenshot setting | Settings screen (done) | Block, allow until you leave, or allow, each tested |
 | First-use tips | Setup screen (done) | Work with TalkBack and large text, and can be revisited without a reset |
 | Bug reporting | GoreeCloud issue intake | You can preview and edit a report before it is sent |
 | Pause the work profile | Android support on the device | The actual state is shown after a restart |

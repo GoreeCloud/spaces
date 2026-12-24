@@ -2,6 +2,17 @@
 
 There are no releases yet. These are development versions.
 
+## 0.1.0-dev.9 (build 9) — December 24, 2026
+
+**Added**
+
+- A screenshot setting: block, allow until you leave, or always allow. It also covers screen recording and sharing. On Android 13 and later, you can hide just the picture in recent apps. Personal and Work each have their own choice.
+
+**Changed**
+
+- Screenshots start blocked, because the lists show which apps you use. Before this version, they were always allowed.
+- Spaces now uses the GoreeCloud UI library, version 1.3.0, for that setting. It brings newer versions of Compose and Material 3.
+
 ## 0.1.0-dev.8 (build 8) — December 24, 2026
 
 **Added**

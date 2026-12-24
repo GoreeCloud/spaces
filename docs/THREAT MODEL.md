@@ -1,6 +1,6 @@
 # Threat model
 
-What could go wrong with Spaces, what stops it, and what is still open. It covers 0.1.0-dev.8. The author wrote and checked it; nobody else has reviewed it.
+What could go wrong with Spaces, what stops it, and what is still open. It covers 0.1.0-dev.9. The author wrote and checked it; nobody else has reviewed it.
 
 ## What Spaces protects
 
@@ -33,6 +33,7 @@ Spaces relies on Android to separate profiles, verify signatures and confirm ins
 | Copying takes your data along | Only the app's own file is passed on, read-only, and Personal deletes its temporary copy afterward | Emulator |
 | Spaces removes an app by mistake | Android asks before every removal | Emulator |
 | Profile data leaks through backups | Backup and device transfer are off | Code |
+| Someone captures your list of apps | Screenshots, screen recording and sharing are blocked until you allow them. A photo of the screen still works | Emulator for screenshots |
 | Your apps show up in logs | Spaces writes no logs | Code |
 
 ## Open risks

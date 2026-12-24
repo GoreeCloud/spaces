@@ -23,7 +23,7 @@ jobs:
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
         with:
           packages: platform-tools
-      - run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "emulator" "system-images;android-36;default;x86_64"
+      - run: sdkmanager --install "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0" "emulator" "system-images;android-36;default;x86_64"
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpulse0
       - run: ./gradlew --no-daemon :app:assembleDebug :qa-fixture:assembleDebug :app:assembleDebugAndroidTest
       - name: Run the test on a fresh disposable emulator

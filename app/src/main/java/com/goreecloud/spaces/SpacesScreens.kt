@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -34,6 +35,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.goreecloud.ui.material3.GoreeScreenshotMode
+import com.goreecloud.ui.material3.GoreeScreenshots
 
 private val Edge = 24.dp
 private val Page = Modifier.fillMaxSize()
@@ -403,22 +406,52 @@ private fun SettingLine(glyph: ImageVector, name: String, end: String = "", open
     if (end.isNotEmpty()) Text(end, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
 }
 
+/** One choice out of a few, shown as a row of pills that wraps when text is large. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun SettingsScreen(appearance: Int?, choose: (Int) -> Unit, version: String, help: () -> Unit, report: () -> Unit, about: () -> Unit, back: () -> Unit) = PlainPage("Settings", back) {
-    // Work always looks the same, and Android 11 has no per-app choice.
-    if (appearance != null) Column(Modifier.padding(horizontal = Edge).padding(bottom = 28.dp)) {
-        Text("Appearance", style = MaterialTheme.typography.titleMedium)
-        Text("Spaces only, not the rest of your phone.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+private fun Choice(title: String, text: String, options: List<String>, chosen: Int, choose: (Int) -> Unit, more: @Composable ColumnScope.() -> Unit = {}) =
+    Column(Modifier.padding(horizontal = Edge).padding(bottom = 30.dp)) {
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+        Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         FlowRow(Modifier.padding(top = 14.dp).selectableGroup(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
-            listOf("Match phone", "Light", "Dark").forEachIndexed { i, name ->
-                val on = i == appearance
+            options.forEachIndexed { i, name ->
+                val on = i == chosen
                 Text(name, Modifier.clip(CircleShape).background(if (on) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surfaceContainerHigh)
                     .selectable(on, role = Role.RadioButton) { choose(i) }.heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 18.dp),
                     color = if (on) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge)
             }
         }
+        more()
     }
+
+/** GoreeCloud UI's shared setting decides what happens. Only its look is Spaces' own. */
+@Composable
+private fun ScreenshotChoice(screenshots: GoreeScreenshots) {
+    val now = screenshots.choices.app
+    Choice("Screenshots", "Also covers screen recording and sharing. Personal and Work each have their own choice.",
+        listOf("Block", "Until I leave", "Always"), GoreeScreenshotMode.entries.indexOf(now), { screenshots.choose(GoreeScreenshotMode.entries[it]) }) {
+        Text(when (now) {
+            GoreeScreenshotMode.Block -> "Nothing in Spaces can be captured."
+            GoreeScreenshotMode.UntilLeaving -> "Blocks again when you leave Spaces or the screen turns off."
+            GoreeScreenshotMode.Always -> "Anything in Spaces can be captured until you change this."
+        }, Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
+        if (now != GoreeScreenshotMode.Block && !screenshots.canHideFromRecents)
+            Text("On this version of Android, recent apps can show the last screen while screenshots are allowed.", Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        else if (now == GoreeScreenshotMode.Always) Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp).toggleable(screenshots.choices.hideFromRecents, role = Role.Switch, onValueChange = screenshots::hideFromRecents).heightIn(min = 56.dp),
+            Arrangement.spacedBy(16.dp), Alignment.CenterVertically
+        ) {
+            Text("Hide the picture in recent apps", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            Switch(screenshots.choices.hideFromRecents, null)
+        }
+    }
+}
+
+@Composable
+internal fun SettingsScreen(screenshots: GoreeScreenshots, appearance: Int?, choose: (Int) -> Unit, version: String, help: () -> Unit, report: () -> Unit, about: () -> Unit, back: () -> Unit) = PlainPage("Settings", back) {
+    // Work always looks the same, and Android 11 has no per-app choice.
+    if (appearance != null) Choice("Appearance", "Spaces only, not the rest of your phone.", listOf("Match phone", "Light", "Dark"), appearance, choose)
+    ScreenshotChoice(screenshots)
     SettingLine(Glyphs.help, "Help", open = help)
     SettingLine(Glyphs.open, "Report a problem", open = report)
     SettingLine(Glyphs.info, "About Spaces", version, about)
@@ -444,7 +477,7 @@ internal fun AboutScreen(version: String, source: () -> Unit, back: () -> Unit) 
     Answer("Version", version)
     Answer("Development preview", "Work profiles behave differently from phone to phone. Keep a copy of anything important.")
     Answer("Private by design", "No account, ads, tracking or cloud. Nothing leaves your phone.")
-    Answer("Open source", "Spaces is free under the Apache License 2.0. The Figtree typeface is free under the SIL Open Font License 1.1.")
+    Answer("Open source", "Spaces is free under the Apache License 2.0. It uses GoreeCloud UI (MIT) and the Figtree typeface (SIL Open Font License 1.1).")
     SettingLine(Glyphs.open, "See the source code", open = source)
 }
 
