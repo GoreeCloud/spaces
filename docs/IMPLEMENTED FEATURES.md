@@ -9,7 +9,8 @@ Everything here exists in the source. The "Tested" column says how far each one 
 | Open the work copy of Spaces | Emulator | Paused or locked work profiles |
 | Separate app data in each profile | Emulator, with a counter app kept in both profiles | Real third-party apps |
 | Freeze and thaw apps | Emulator, with one tap, checked against Android's own record, including that data is kept | Undo, restarts |
-| Copy an app from Personal to Work | Emulator: canceled once and installed once, the original kept, the temporary file deleted, anyone else refused | Apps larger than a few megabytes |
+| Copy an app from Personal to Work | Emulator: canceled once and installed once, the original kept, the temporary files deleted, anyone else refused. An app in two files arrived complete | Real apps from an app store, and apps larger than a few megabytes |
+| Refuse an app whose files don't belong together | Emulator: a missing part, a repeated part, a part signed by someone else, and a part changed after the review | |
 | See which personal apps are also in Work | Emulator, with five made-up apps, filters and search | Phones with many apps |
 | Remove an app from Work | Emulator, through Android's own question | Apps with their own admin rights |
 | Open an app or its Android settings | Not tested | Everything |
@@ -26,7 +27,8 @@ Android 11 (API 30) and later, by configuration. Only API 36 has been run.
 
 ## Known limits
 
-- Apps that come in several parts (split APKs) cannot be copied or installed yet.
+- An app in several files can be copied, but not installed from files you choose, and not saved as a file.
+- Copying installs the app again for the whole phone, so Android may name Spaces as its installer. Whether an app store still updates it by itself has not been tested.
 - On the emulator, Android did not tell Spaces that setup had succeeded. Spaces reads the actual profile state instead.
 - On the emulator, the test tool could not read the work copy's screen after a real setup, although the app was open and in focus. TalkBack needs checking there.
 - The app has not had a full accessibility review.

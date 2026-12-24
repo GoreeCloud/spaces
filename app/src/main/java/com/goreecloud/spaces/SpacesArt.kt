@@ -7,6 +7,7 @@ import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -138,5 +139,6 @@ internal fun AppTile(pkg: String, side: Dp, frozen: Boolean = false) {
 @Composable
 internal fun TileFrame(picture: ImageBitmap?, side: Dp, frozen: Boolean = false, modifier: Modifier = Modifier) =
     Box(modifier.size(side).clip(RoundedCornerShape(33)), contentAlignment = Alignment.Center) {
-        picture?.let { Image(it, null, Modifier.fillMaxSize(), colorFilter = if (frozen) ice else null) }
+        if (picture != null) Image(picture, null, Modifier.fillMaxSize(), colorFilter = if (frozen) ice else null)
+        else Box(Modifier.fillMaxSize().background(SpacesColors.softSlate))
     }

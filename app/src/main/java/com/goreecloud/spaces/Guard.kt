@@ -11,9 +11,11 @@ internal object Guard {
         role == SpaceRole.PERSONAL && platformAllowed && !otherProfiles
     fun canSuspend(role: SpaceRole, ownPackage: String, target: String, system: Boolean, launchable: Boolean) =
         role == SpaceRole.OWNED_WORK && target != ownPackage && !system && launchable && validPackage(target)
-    fun copyState(inWork: Boolean, split: Boolean, readable: Boolean): CopyState = when {
+    const val MAX_PARTS = 128
+    /** Every part must be a readable file, and together they must fit the size limit. */
+    fun canTransfer(sizes: List<Long>) = sizes.size in 1..MAX_PARTS && sizes.all { it in 1..BoundedApkCopy.MAX_BYTES } && sizes.sum() <= BoundedApkCopy.MAX_BYTES
+    fun copyState(inWork: Boolean, readable: Boolean): CopyState = when {
         inWork -> CopyState.IN_WORK
-        split -> CopyState.SPLIT
         readable -> CopyState.READY
         else -> CopyState.UNAVAILABLE
     }
@@ -26,5 +28,8 @@ internal object Guard {
         allowed && canReviewApk(role, scheme)
     fun canExport(role: SpaceRole, own: String, target: String, system: Boolean, split: Boolean) =
         role == SpaceRole.PERSONAL && target != own && !system && !split && validPackage(target)
+    /** Unlike saving to one file, copying takes every part of an app along. */
+    fun canCopy(role: SpaceRole, own: String, target: String, system: Boolean) =
+        role == SpaceRole.PERSONAL && target != own && !system && validPackage(target)
     fun validPackage(value: String) = value.length in 3..255 && Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+").matches(value)
 }

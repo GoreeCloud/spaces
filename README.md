@@ -14,7 +14,7 @@ This is a development preview, not a release. Do not install it on a phone that 
 - **Freezes, thaws and removes apps** in Work. Freezing keeps the app's data; removing erases it.
 - **Saves an app's file** from the personal side to a place you choose. It covers single-APK apps up to 512 MiB, reads the copy back, and shows its SHA-256.
 - **Reviews an APK** on the work side before installing it. You see the package, version, SHA-256 and reported signer fingerprints, and can compare an expected SHA-256.
-- **Hands a reviewed APK to Android's installer.** Android still asks you to confirm. Afterward, Spaces compares the installed version and signer with the review.
+- **Hands a reviewed app to Android to install.** Android checks that its files belong together and still asks you to confirm. Afterward, Spaces compares the installed version and signer with the review.
 
 ## How installs stay blocked by default
 
@@ -24,7 +24,8 @@ Spaces only lifts the block it holds itself. If your phone or another administra
 
 ## Limits
 
-- Apps that come in several parts (split APKs) cannot be copied or installed yet. Many apps from app stores do.
+- An app that comes in several files can be copied to Work, but not installed from files you choose.
+- Apps over 512 MB cannot be copied.
 - A matching version and signer do not prove that the installed file is byte-for-byte the one you reviewed.
 - Signer fingerprints are reported, not independently trusted.
 - While you allow one install, other apps in the work profile could ask for one too. Android would still ask you to confirm.

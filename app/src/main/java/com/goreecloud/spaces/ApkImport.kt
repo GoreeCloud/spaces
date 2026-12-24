@@ -1,14 +1,11 @@
 package com.goreecloud.spaces
 
 import android.content.Context
-import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.UserManager
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.core.content.FileProvider
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -71,13 +68,20 @@ internal object ReviewStateValidation {
         signers.distinct().size == signers.size && signers.all { Regex("[0-9a-f]{64}").matches(it) }
 }
 
+internal data class StagedFile(val file: File, val receipt: ExportReceipt)
+
+/** One app, checked and waiting. `file` is its main file and `parts` are the others, if it has any. */
 internal data class ImportReview(
     val file: File,
     val pkg: String,
     val version: Long,
     val receipt: ExportReceipt,
-    val signers: List<String>
-)
+    val signers: List<String>,
+    val parts: List<StagedFile> = emptyList()
+) {
+    val files get() = listOf(StagedFile(file, receipt)) + parts
+    val bytes get() = files.sumOf { it.receipt.bytes }
+}
 
 /** How the file presents itself. Its name and picture are its own claim, not proof. */
 internal class ReviewFace(val label: String, val picture: ImageBitmap?)
@@ -88,6 +92,9 @@ internal class ApkImport(private val context: Context) {
         val info = pm.getPackageArchiveInfo(review.file.absolutePath, 0)?.applicationInfo?.apply {
             sourceDir = review.file.absolutePath
             publicSourceDir = review.file.absolutePath
+            // Names and pictures often live in the other parts.
+            splitSourceDirs = review.parts.map { it.file.absolutePath }.toTypedArray().ifEmpty { null }
+            splitPublicSourceDirs = splitSourceDirs
         }
         val label = runCatching { info?.loadLabel(pm)?.toString()?.replace(Regex("\\s+"), " ")?.trim()?.take(60) }.getOrNull()
         return ReviewFace(if (label.isNullOrEmpty()) review.pkg else label, runCatching { info?.loadUnbadgedIcon(pm)?.tile(276)?.asImageBitmap() }.getOrNull())
@@ -109,7 +116,17 @@ internal class ApkImport(private val context: Context) {
         // The installer may have already consumed the file; preserve metadata
         // for the returned result, but never restore an installable URI automatically.
         if (file.canonicalFile.parentFile != folder.canonicalFile) return null
-        return ImportReview(file, pkg, version, ExportReceipt(bytes, sha), signers)
+        val names = saved.getStringArrayList("part-files").orEmpty()
+        val sizes = saved.getLongArray("part-bytes") ?: LongArray(0)
+        val digests = saved.getStringArrayList("part-sha256").orEmpty()
+        if (names.size >= Guard.MAX_PARTS || sizes.size != names.size || digests.size != names.size) return null
+        val parts = names.indices.map { i ->
+            val part = File(folder, names[i])
+            if (!ReviewStateValidation.validName(names[i]) || !ReviewStateValidation.validReceipt(sizes[i], digests[i]) ||
+                part.canonicalFile.parentFile != folder.canonicalFile) return null
+            StagedFile(part, ExportReceipt(sizes[i], digests[i]))
+        }
+        return ImportReview(file, pkg, version, ExportReceipt(bytes, sha), signers, parts)
     }
     fun saveReview(review: ImportReview): android.os.Bundle = android.os.Bundle().apply {
         putString("file", review.file.name)
@@ -118,23 +135,18 @@ internal class ApkImport(private val context: Context) {
         putLong("bytes", review.receipt.bytes)
         putString("sha256", review.receipt.sha256)
         putStringArrayList("signers", ArrayList(review.signers))
+        putStringArrayList("part-files", ArrayList(review.parts.map { it.file.name }))
+        putLongArray("part-bytes", review.parts.map { it.receipt.bytes }.toLongArray())
+        putStringArrayList("part-sha256", ArrayList(review.parts.map { it.receipt.sha256 }))
     }
     fun discard(review: ImportReview) {
-        if (review.file.parentFile == folder && ReviewStateValidation.validName(review.file.name)) {
-            val uri = FileProvider.getUriForFile(context, context.packageName + ".reviewed", review.file)
-            context.revokeUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            review.file.delete()
-        }
+        review.files.map { it.file }.filter { it.parentFile == folder && ReviewStateValidation.validName(it.name) }.forEach { it.delete() }
     }
     // Reclaim only our expired staging files, never arbitrary cache or user documents.
     fun expire() {
         val cutoff = System.currentTimeMillis() - 24L * 60 * 60 * 1000
         folder.listFiles()?.filter { it.isFile && ReviewStateValidation.validName(it.name) && it.lastModified() < cutoff }
-            ?.forEach {
-                val uri = FileProvider.getUriForFile(context, context.packageName + ".reviewed", it)
-                context.revokeUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                it.delete()
-            }
+            ?.forEach { it.delete() }
     }
     fun access(): InstallAccess = try {
         val user = context.getSystemService(UserManager::class.java)
@@ -145,41 +157,49 @@ internal class ApkImport(private val context: Context) {
             user.hasUserRestriction(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY)
         InstallAccessPolicy.evaluate(context.role(), blocked, own, context.packageManager.canRequestPackageInstalls())
     } catch (_: RuntimeException) { InstallAccess.UNAVAILABLE }
-    fun prepare(uri: Uri): ImportReview {
-        check(Guard.canReviewApk(context.role(), uri.scheme))
-        check(folder.isDirectory || folder.mkdirs())
+    private fun stage(uri: Uri, limit: Long): StagedFile {
         val file = File.createTempFile("spaces-", ".apk", folder)
         try {
             val receipt = context.contentResolver.openInputStream(uri)?.use { input ->
-                file.outputStream().use { output -> ImportIntegrity.stage(input, output) }
+                file.outputStream().use { output -> ImportIntegrity.stage(input, output, limit) }
             } ?: error("APK source unavailable")
             file.inputStream().use { BoundedApkCopy.verify(it, receipt) }
-            val info = context.packageManager.getPackageArchiveInfo(file.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+            return StagedFile(file, receipt)
+        } catch (e: Exception) {
+            file.delete()
+            throw e
+        }
+    }
+    fun prepare(uri: Uri): ImportReview = prepare(listOf(uri))
+    /** The main file comes first. Android itself checks later that the other parts fit it. */
+    fun prepare(uris: List<Uri>): ImportReview {
+        check(uris.size in 1..Guard.MAX_PARTS && uris.distinct().size == uris.size && uris.all { Guard.canReviewApk(context.role(), it.scheme) })
+        check(folder.isDirectory || folder.mkdirs())
+        val staged = mutableListOf<StagedFile>()
+        try {
+            for (uri in uris) staged += stage(uri, BoundedApkCopy.MAX_BYTES - staged.sumOf { it.receipt.bytes })
+            val main = staged.first()
+            val info = context.packageManager.getPackageArchiveInfo(main.file.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
                 ?: error("Not a readable Android package")
             check(Guard.validPackage(info.packageName) && info.packageName != context.packageName)
             val certs = info.signingInfo?.apkContentsSigners.orEmpty().map {
                 MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).joinToString("") { b -> "%02x".format(b) }
             }.distinct().sorted()
             check(certs.isNotEmpty()) { "No signer metadata" }
-            return ImportReview(file, info.packageName, info.longVersionCode, receipt, certs)
+            return ImportReview(main.file, info.packageName, info.longVersionCode, main.receipt, certs, staged.drop(1))
         } catch (e: Exception) {
-            file.delete()
+            staged.forEach { it.file.delete() }
             throw e
         }
     }
     fun verifyReview(review: ImportReview, expected: String) {
         check(Guard.canReviewApk(context.role(), "content"))
-        check(review.file.parentFile == folder && review.file.isFile &&
-            ReviewStateValidation.validName(review.file.name) &&
-            review.file.canonicalFile.parentFile == folder.canonicalFile)
         check(ImportIntegrity.acceptsDigest(expected, review.receipt.sha256))
-        review.file.inputStream().use { BoundedApkCopy.verify(it, review.receipt) }
-    }
-    fun reviewedUri(review: ImportReview, expected: String): Uri {
-        check(Guard.canImportApk(context.role(), access() == InstallAccess.ALLOWED, "content"))
-        verifyReview(review, expected)
-        check(access() == InstallAccess.ALLOWED)
-        return FileProvider.getUriForFile(context, context.packageName + ".reviewed", review.file)
+        for (part in review.files) {
+            check(part.file.parentFile == folder && part.file.isFile && ReviewStateValidation.validName(part.file.name) &&
+                part.file.canonicalFile.parentFile == folder.canonicalFile)
+            part.file.inputStream().use { BoundedApkCopy.verify(it, part.receipt) }
+        }
     }
     fun verifyInstalled(review: ImportReview, resultOk: Boolean): InstallOutcome {
         if (!resultOk || context.role() != SpaceRole.OWNED_WORK) return InstallOutcome.NOT_CONFIRMED
@@ -189,18 +209,8 @@ internal class ApkImport(private val context: Context) {
         val certs = info.signingInfo?.apkContentsSigners?.map {
             MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).joinToString("") { b -> "%02x".format(b) }
         }
-        return InstallVerification.compare(resultOk, review.version, review.signers, info.longVersionCode, certs)
-    }
-    fun installerIntent(review: ImportReview, expected: String): Intent {
-        val uri = reviewedUri(review, expected)
-        val request = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        val candidates = context.packageManager.queryIntentActivities(request, PackageManager.MATCH_DEFAULT_ONLY)
-            .filter { it.activityInfo.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0 }
-            .distinctBy { it.activityInfo.packageName }
-        check(candidates.size == 1) { "No unique system installer" }
-        val installer = candidates.single().activityInfo
-        return request.setClassName(installer.packageName, installer.name)
-            .putExtra(Intent.EXTRA_RETURN_RESULT, true)
+        val outcome = InstallVerification.compare(resultOk, review.version, review.signers, info.longVersionCode, certs)
+        // Android's count of parts must match too.
+        return if (outcome == InstallOutcome.MATCH && info.splitNames.orEmpty().size != review.parts.size) InstallOutcome.MISMATCH else outcome
     }
 }
