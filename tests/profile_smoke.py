@@ -157,6 +157,7 @@ def check_screenshot_setting():
     click_label("Block")
     expect_capture(False, "blocked at once")
     click_label("Always")
+    wait_text("Anything in Spaces can be captured")
     start("0", ACTIVITY)
     wait_text("Give work its own space")
     expect_capture(True, "still allowed after closing Spaces")
