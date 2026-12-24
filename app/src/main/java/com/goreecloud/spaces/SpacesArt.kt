@@ -66,6 +66,8 @@ internal object Glyphs {
     val save = line("save", "M12 4v11M7.5 10.5L12 15l4.5 -4.5M5 19h14")
     val remove = line("remove", "M5 7h14M9.5 7V4.5h5V7M7 7l1 12.5h8L17 7M10.5 11v5M13.5 11v5")
     val lock = line("lock", "M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3")
+    val phone = line("phone", "M7 3.5h10v17H7zM11 17.5h2")
+    val account = line("account", "M12 11.5a3.3 3.3 0 1 0 0 -6.6 3.3 3.3 0 0 0 0 6.6zM5.5 19c0.6 -3 3.2 -4.8 6.5 -4.8M17 14v6M14 17h6")
     val done = line("done", "M5 12.5l4.5 4.5L19 7.5")
     val close = line("close", "M6 6l12 12M18 6L6 18")
     val back = ImageVector.Builder("back", 24.dp, 24.dp, 24f, 24f, autoMirror = true).addPath(
@@ -173,6 +175,16 @@ internal fun LensArt(modifier: Modifier, strong: Color, glass: Color, accent: Co
 internal fun FlakeArt(modifier: Modifier) = Art(200f, 200f, 176.dp, modifier) {
     drawPath(path("M100 14v172M25.5 57l149 86M174.5 57l-149 86M74 26l26 26l26 -26M74 174l26 -26l26 26M23 90l35 -9.5l-9.5 -35M177 110l-35 9.5l9.5 35M23 110l35 9.5l-9.5 35M177 90l-35 -9.5l9.5 -35"),
         SpacesColors.ice, style = pen(15f))
+}
+
+/** The phone's own apps, one of them on its way out. */
+@Composable
+internal fun PhoneArt(modifier: Modifier) = Art(146f, 212f, 146.dp, modifier) {
+    drawRoundRect(SpacesColors.softSlate, Offset(14f, 8f), Size(118f, 196f), CornerRadius(26f))
+    drawRoundRect(SpacesColors.slate, Offset(28f, 26f), Size(90f, 152f), CornerRadius(12f))
+    drawRoundRect(SpacesColors.green, Offset(38f, 38f), Size(30f, 30f), CornerRadius(10f))
+    for ((x, y) in listOf(78f to 38f, 38f to 78f, 38f to 118f, 78f to 118f)) drawRoundRect(SpacesColors.onSlateSoft, Offset(x, y), Size(30f, 30f), CornerRadius(10f))
+    drawRoundRect(SpacesColors.green, Offset(80f, 80f), Size(26f, 26f), CornerRadius(8f), pen(4f, 7f, 6f))
 }
 
 /** Work is not available: the outline of a briefcase, locked. */

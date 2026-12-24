@@ -239,6 +239,49 @@ def save_opening(name):
     for i in range(5):
         save_screen(f"{name}-{i}")
 
+def accounts():
+    """How many accounts Android keeps in each profile."""
+    return dict(re.findall(r"User UserInfo\{(\d+):[^\n]*\n\s*Accounts: (\d+)", adb("shell", "dumpsys", "account")))
+
+def check_built_in_and_account(user):
+    """Work gets one of the phone's own apps, then an account that Personal never sees."""
+    clock = "com.android.deskclock"
+    in_work = lambda: any(l.strip().startswith("User " + user + ":") and "installed=true" in l and "hidden=false" in l
+                          for l in adb("shell", "dumpsys", "package", clock).splitlines())
+    if in_work():
+        adb("shell", "pm", "uninstall", "--user", user, clock)
+    assert not in_work(), "The clock was already in Work, so this would prove nothing"
+    start(user, ACTIVITY)
+    wait_text("4 apps")
+    click_label("Add an app to Work")
+    click_text("Add a built-in app")
+    wait_text("They came with your phone")
+    save_screen("work-built-in")
+    save_large_text("work-built-in", "Calendar")
+    click_label("Add Clock to Work")
+    wait_text("Clock is in Work now.")
+    assert in_work(), "Android does not list the clock in Work"
+    adb("shell", "input", "keyevent", "BACK")
+    wait_text("5 apps")
+    click_label("Freeze Clock")
+    wait_text("5 apps, 1 frozen")
+    assert not in_work(), "Android still offers the frozen clock"
+    click_text("Clock")
+    wait_text("Thaw and open")
+    assert not shows("Remove from Work"), "Offered to remove an app that Android cannot remove"
+    adb("shell", "input", "keyevent", "BACK")
+    print("Verified: a built-in app can be added, frozen, and is never offered for removal.", flush=True)
+
+    assert accounts() == {"0": "0", user: "0"}, "Unexpected accounts at the start: " + repr(accounts())
+    click_label("Add an app to Work")
+    click_text("Add an account")
+    end = time.monotonic() + 60
+    while accounts().get(user) != "1":
+        assert time.monotonic() < end, "No account arrived in Work: " + repr(accounts())
+        time.sleep(2)
+    assert accounts()["0"] == "0", "The Work account also reached Personal"
+    print("Verified: an account added in Work stays out of Personal.", flush=True)
+
 def show_app_drawer():
     """Android's own launcher must list Spaces with its icon."""
     adb("shell", "input", "keyevent", "HOME")
@@ -347,7 +390,8 @@ def main():
     wait_text("5 apps")
     start(user, ACTIVITY)
     wait_text("Bring in your first app")
-    assert not shows("Add an app to Work") and not shows("Search apps"), "Controls for a list that is empty"
+    assert shows("Add an app to Work"), "An empty Work offers no way to add an account"
+    assert not shows("Search apps"), "Search offered for a list that is empty"
     expect_capture(False, "Work has its own setting")
     allow_captures()
     wait_text("Bring in your first app")
@@ -437,6 +481,7 @@ def main():
     # Leave settings first. Android's test command can wait forever for a screen that was already drawn.
     adb("shell", "input", "keyevent", "HOME")
     adb("shell", "am", "force-stop", "--user", user, "com.android.settings")
+    check_built_in_and_account(user)
     adb("shell", "am", "start", "--user", "0", "-n", ACTIVITY)
     wait_text("In Work")
     assert not shows("Copy Spaces QA Fixture to Work"), "An app that is already in Work was offered again"

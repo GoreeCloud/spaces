@@ -9,6 +9,8 @@ Everything here exists in the source. The "Tested" column says how far each one 
 | Open the work copy of Spaces | Emulator | Paused or locked work profiles |
 | Separate app data in each profile | Emulator, with a counter app kept in both profiles | Real third-party apps |
 | Freeze and thaw apps | Emulator, with one tap and with Undo. Android's own record shows that the app stops, that nothing can start it, and that its data is kept | Restarts, real phones |
+| Add a built-in app to Work | Emulator, with the clock, checked against Android's own record | Real app stores, real phones |
+| Add an account to Work | Emulator, with a made-up account. Android keeps it in Work only | Real accounts, real phones, accounts that an employer or school manages |
 | Copy an app from Personal to Work | Emulator: canceled once and installed once, the original kept, the temporary files deleted, anyone else refused. An app in two files arrived complete | Real apps from an app store, and apps larger than a few megabytes |
 | Refuse an app whose files don't belong together | Emulator: a missing part, a repeated part, a part signed by someone else, and a part changed after the review | |
 | See which personal apps are also in Work | Emulator, with five made-up apps, filters and search | Phones with many apps |

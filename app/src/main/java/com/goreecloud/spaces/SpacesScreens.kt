@@ -25,6 +25,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -44,6 +45,9 @@ private val Page = Modifier.fillMaxSize()
 /** Pictures give way to words when text is large. */
 @Composable private fun roomForArt() = LocalDensity.current.fontScale <= 1.3f
 
+/** On a wide screen the list has room beside it, so pictures are shown whole instead of running off the edge. */
+@Composable private fun wide() = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } > 640.dp
+
 @Composable
 private fun GlyphButton(glyph: ImageVector, label: String, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, onClick: () -> Unit) =
     IconButton(onClick, Modifier.size(48.dp)) { Icon(glyph, label, tint = tint) }
@@ -54,8 +58,8 @@ private fun SpaceHeader(title: String, subtitle: String, work: Boolean) = Box(
     Modifier.fillMaxWidth().clipToBounds().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
 ) {
     if (roomForArt()) {
-        if (work) BriefcaseArt(Modifier.align(Alignment.TopEnd).offset(x = 34.dp).size(204.dp, 176.dp), MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.background)
-        else PersonArt(Modifier.align(Alignment.TopEnd).offset(x = 30.dp, y = 8.dp).size(180.dp, 162.dp), SpacesColors.softSlate)
+        if (work) BriefcaseArt(Modifier.align(Alignment.TopEnd).offset(x = if (wide()) 0.dp else 34.dp).size(204.dp, 176.dp), MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.background)
+        else PersonArt(Modifier.align(Alignment.TopEnd).offset(x = if (wide()) 0.dp else 30.dp, y = 8.dp).size(180.dp, 162.dp), SpacesColors.softSlate)
     }
     Column(Modifier.padding(start = Edge, end = Edge, top = 44.dp, bottom = 16.dp).heightIn(min = 116.dp)) {
         Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.displayMedium)
@@ -215,7 +219,7 @@ internal fun WorkScreen(apps: List<AppEntry>, windowOpen: Boolean, busy: Boolean
     }
     SpacePage(notice, {
         SpaceSwitch(true, personal)
-        if (apps.isNotEmpty()) FilledIconButton(add, Modifier.size(60.dp), colors = IconButtonDefaults.filledIconButtonColors(Color.White, SpacesColors.ink)) {
+        FilledIconButton(add, Modifier.size(60.dp), colors = IconButtonDefaults.filledIconButtonColors(Color.White, SpacesColors.ink)) {
             Icon(Glyphs.add, "Add an app to Work", Modifier.size(26.dp))
         }
     }) { padding ->
@@ -255,6 +259,42 @@ internal fun WorkScreen(apps: List<AppEntry>, windowOpen: Boolean, busy: Boolean
     }
 }
 
+/** The phone's own apps. Android keeps most of them out of a new Work until someone asks. */
+@Composable
+internal fun BuiltInScreen(apps: List<BuiltInApp>, busy: Boolean, notice: @Composable () -> Unit, add: (BuiltInApp) -> Unit, open: (BuiltInApp) -> Unit, back: () -> Unit) =
+    Box(Page.background(MaterialTheme.colorScheme.background)) {
+        LazyColumn(Modifier.align(Alignment.TopCenter).widthIn(max = 640.dp).fillMaxHeight().statusBarsPadding(), contentPadding = PaddingValues(bottom = 120.dp)) {
+            item {
+                Box(Modifier.fillMaxWidth()) {
+                    if (roomForArt()) PhoneArt(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 8.dp))
+                    Column(Modifier.padding(end = if (roomForArt()) 150.dp else 0.dp)) {
+                        BackRow(back)
+                        Text("Built-in apps", Modifier.padding(horizontal = Edge).padding(top = 20.dp).semantics { heading() }, style = MaterialTheme.typography.displayMedium)
+                        Text("They came with your phone, so nothing is downloaded.", Modifier.padding(horizontal = Edge).padding(top = 8.dp, bottom = 20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+            item { if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Edge, vertical = 6.dp)) else Spacer(Modifier.height(16.dp)) }
+            items(apps, key = { it.pkg }) { app ->
+                Row(Modifier.fillMaxWidth().then(if (app.inWork) Modifier.clickable(onClickLabel = "Open ${app.label}") { open(app) } else Modifier).padding(start = Edge, end = 16.dp).heightIn(min = 76.dp).padding(vertical = 10.dp),
+                    Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                    AppTile(app.pkg, 52.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(app.label, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (app.pkg == PLAY_STORE) Text("To get and update apps in Work", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (app.inWork) Row(Modifier.padding(end = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                        Icon(Glyphs.done, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("In Work", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+                    } else FilledTonalButton({ add(app) }, Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Add ${app.label} to Work" }, enabled = !busy,
+                        colors = ButtonDefaults.filledTonalButtonColors(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)) { Text("Add") }
+                }
+            }
+        }
+        Box(Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).navigationBarsPadding().padding(bottom = 20.dp)) { notice() }
+    }
+
+private const val PLAY_STORE = "com.android.vending"
 private fun count(n: Int) = if (n == 1) "1 app" else "$n apps"
 
 @Composable
@@ -511,8 +551,9 @@ internal fun HelpScreen(back: () -> Unit) = PlainPage("Help", back, { BubbleArt(
     if (roomForArt()) Spacer(Modifier.height(24.dp))
     Answer("What is Work?", "A second space that Android keeps apart from yours. Apps there have their own accounts and files.")
     Answer("What does copying an app do?", "It installs the same app in Work. Nothing you did in it comes along, so you sign in again.")
-    Answer("Why can’t some apps be copied?", "Apps that came with your phone aren’t shown, and apps over 512 MB are too large for now. A few apps also refuse to run as a copy.")
+    Answer("Why can’t some apps be copied?", "Apps over 512 MB are too large for now, and a few apps refuse to run as a copy. For apps that came with your phone, open Work, tap +, then Add a built-in app.")
     Answer("What does freezing do?", "The app stops running and stops notifying you, and its icon leaves your app drawer. Its data stays, and thawing brings it all back.")
+    Answer("How do I use a job or school account?", "Open Work, tap +, then Add an account. Some employers and schools insist on managing the work profile themselves. Their accounts may not work here.")
     Answer("How do I remove Work?", "In Android’s settings, look for the work profile and remove it. That erases every app and file in it.")
 }
 
