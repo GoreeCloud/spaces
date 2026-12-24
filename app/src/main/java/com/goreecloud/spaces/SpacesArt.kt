@@ -188,7 +188,7 @@ internal fun ShutArt(modifier: Modifier) = Art(220f, 190f, 297.dp, modifier) {
 @Composable
 internal fun SpacesIcon(side: Dp, modifier: Modifier) {
     val context = LocalContext.current
-    val picture = remember { checkNotNull(context.getDrawable(R.mipmap.ic_launcher)).tile(512).asImageBitmap() }
+    val picture = remember { context.applicationInfo.loadUnbadgedIcon(context.packageManager).tile(512).asImageBitmap() }
     Image(picture, null, modifier.size(side).clip(RoundedCornerShape(25)))
 }
 

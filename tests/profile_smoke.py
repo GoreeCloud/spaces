@@ -434,7 +434,10 @@ def main():
         assert time.monotonic() < end, "App info did not open Android's settings"
         time.sleep(2)
     print("Verified: App info opens Android's settings.", flush=True)
-    adb("shell", "am", "start", "-W", "--user", "0", "-n", ACTIVITY)
+    # Leave settings first. Android's test command can wait forever for a screen that was already drawn.
+    adb("shell", "input", "keyevent", "HOME")
+    adb("shell", "am", "force-stop", "--user", user, "com.android.settings")
+    adb("shell", "am", "start", "--user", "0", "-n", ACTIVITY)
     wait_text("In Work")
     assert not shows("Copy Spaces QA Fixture to Work"), "An app that is already in Work was offered again"
     start(user, COUNTER)

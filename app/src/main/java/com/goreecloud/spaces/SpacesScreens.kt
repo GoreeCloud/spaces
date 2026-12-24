@@ -507,6 +507,8 @@ private fun Answer(question: String, answer: String) = Column(Modifier.padding(h
 
 @Composable
 internal fun HelpScreen(back: () -> Unit) = PlainPage("Help", back, { BubbleArt(it.offset(x = 36.dp, y = 4.dp)) }) {
+    // Keeps the words clear of the bubble's tail.
+    if (roomForArt()) Spacer(Modifier.height(24.dp))
     Answer("What is Work?", "A second space that Android keeps apart from yours. Apps there have their own accounts and files.")
     Answer("What does copying an app do?", "It installs the same app in Work. Nothing you did in it comes along, so you sign in again.")
     Answer("Why can’t some apps be copied?", "Apps that came with your phone aren’t shown, and apps over 512 MB are too large for now. A few apps also refuse to run as a copy.")
