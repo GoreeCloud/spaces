@@ -2,6 +2,19 @@
 
 There are no releases yet. These are development versions.
 
+## 0.1.0-dev.10 (build 10) — December 24, 2026
+
+**Added**
+
+- Pictures for the screens that had only words: settings, help, about, an empty Work or Personal list, nothing found, nothing frozen, and Work not available. Spaces also opens with its own icon on slate.
+- Frozen apps can be opened in one tap, with **Thaw and open**. Removing one no longer needs a separate thaw.
+
+**Changed**
+
+- **Freezing now really stops an app.** Before, Android only locked it and hid its notifications, so it could keep working in the background. Now Android stops it and nothing can start it. Its data stays. Its icon leaves the app drawer until you thaw it.
+- An app that is frozen in Work still shows as **In Work** on the personal side.
+- The build is smaller to download.
+
 ## 0.1.0-dev.9 (build 9) — December 24, 2026
 
 **Added**

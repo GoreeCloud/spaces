@@ -9,7 +9,7 @@ internal object Guard {
     }
     fun canProvision(role: SpaceRole, platformAllowed: Boolean, otherProfiles: Boolean) =
         role == SpaceRole.PERSONAL && platformAllowed && !otherProfiles
-    fun canSuspend(role: SpaceRole, ownPackage: String, target: String, system: Boolean, launchable: Boolean) =
+    fun canFreeze(role: SpaceRole, ownPackage: String, target: String, system: Boolean, launchable: Boolean) =
         role == SpaceRole.OWNED_WORK && target != ownPackage && !system && launchable && validPackage(target)
     const val MAX_PARTS = 128
     /** Every part must be a readable file, and together they must fit the size limit. */

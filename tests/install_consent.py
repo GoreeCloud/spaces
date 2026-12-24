@@ -73,7 +73,10 @@ def installed(user):
     return ("package:" + FIXTURE) in adb("shell", "pm", "list", "packages", "--user", user).splitlines()
 
 def pick_apk():
-    click_label("Add an app to Work")
+    # An empty Work offers this directly. Otherwise it is behind the plus button.
+    until(lambda: any(label(n) in ("Add an app to Work", "Install from a file") for n in nodes_now()), "Work offers to add an app")
+    if not any(label(n) == "Install from a file" for n in nodes_now()):
+        click_label("Add an app to Work")
     click_text("Install from a file")
     end = time.monotonic() + 120
     seen = None
@@ -238,6 +241,9 @@ def run():
 
 def remove(user):
     """Removing an app from Work goes through Android's own question."""
+    # Frozen first: Android itself cannot remove a frozen app, so Spaces has to thaw it on the way.
+    click_label("Freeze Spaces QA Fixture")
+    wait_text("Spaces QA Fixture is frozen.")
     click_text("Spaces QA Fixture")
     click_text("Remove from Work")
     wait_text("Do you want to uninstall this app")

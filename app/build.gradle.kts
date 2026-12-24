@@ -10,13 +10,14 @@ android {
         applicationId = "com.goreecloud.spaces"
         minSdk = 30
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.1.0-dev.9"
+        versionCode = 10
+        versionName = "0.1.0-dev.10"
         testInstrumentationRunner = "com.goreecloud.spaces.ImportQaRunner"
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { compose = true }
-
+    // Keeps the build small enough for GoreeCloud's build store.
+    packaging { dex { useLegacyPackaging = true } }
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 dependencies {

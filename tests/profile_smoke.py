@@ -195,9 +195,49 @@ def check_navigation_buttons():
 
 def user_state(user):
     """Android's own record of the fixture in one profile."""
-    lines = [l for l in adb("shell", "dumpsys", "package", FIXTURE).splitlines() if l.strip().startswith("User " + user + ":") and "suspended=" in l]
+    lines = [l for l in adb("shell", "dumpsys", "package", FIXTURE).splitlines() if l.strip().startswith("User " + user + ":") and "hidden=" in l]
     assert len(lines) == 1, "Unexpected record of the app in that profile: " + repr(lines)
     return lines[0]
+
+def running(user):
+    """Whether the fixture has a process in one profile."""
+    names = adb("shell", "ps", "-A", "-o", "USER,NAME").splitlines()
+    return any(l.split()[0].startswith("u" + user + "_") and l.split()[-1] == FIXTURE for l in names if len(l.split()) > 1)
+
+def freeze_and_undo(user):
+    """Freezing must end the app at once, and nothing may start it. Undo must bring it back."""
+    assert running(user), "The app was not running before the freeze, so this would prove nothing"
+    click_label("Freeze Spaces QA Fixture")
+    wait_text("Spaces QA Fixture is frozen.")
+    assert "hidden=true" in user_state(user), "Android does not list the app as hidden"
+    assert not running(user), "A frozen app is still running"
+    refused = subprocess.run(["adb", "-s", SERIAL, "shell", "am", "start", "--user", user, "-n", COUNTER], text=True, capture_output=True, timeout=45, check=False)
+    assert "does not exist" in refused.stdout + refused.stderr, "A frozen app could be started: " + refused.stdout + refused.stderr
+    assert not running(user), "A frozen app was started"
+    click_text("Undo")
+    wait_text("is active again.")
+    assert "hidden=false" in user_state(user), "Undo did not thaw the app"
+    print("Verified: freezing stops the app, nothing starts it, and Undo works.", flush=True)
+
+def save_landscape(name, expected):
+    """The same screen on its side. Nothing may crash or disappear."""
+    adb("shell", "settings", "put", "system", "accelerometer_rotation", "0")
+    adb("shell", "settings", "put", "system", "user_rotation", "1")
+    try:
+        time.sleep(4)
+        wait_text(expected)
+        save_screen(name + "-landscape")
+    finally:
+        adb("shell", "settings", "put", "system", "user_rotation", "0")
+    time.sleep(4)
+    wait_text(expected)
+
+def save_opening(name):
+    """Pictures of the first moments. They are for the eye: a fast emulator may skip the opening picture."""
+    adb("shell", "am", "force-stop", "--user", "0", PKG)
+    adb("shell", "am", "start", "--user", "0", "-n", ACTIVITY)
+    for i in range(5):
+        save_screen(f"{name}-{i}")
 
 def show_app_drawer():
     """Android's own launcher must list Spaces with its icon."""
@@ -252,15 +292,27 @@ def main():
     wait_text("Give work its own space")
     wait_text("Set up Work")
     click_text("Not now")
-    wait_text("No apps to copy")
+    wait_text("Your apps will show up here")
     check_screenshot_setting()
     save_screen("setup")
     save_large_text("setup", "Set up Work")
     click_text("Not now")
     wait_text("No apps to copy")
+    save_light_and_dark("personal-empty", "Your apps will show up here")
+    save_landscape("personal-empty", "No apps to copy")
     click_label("Settings")
     wait_text("Appearance")
     save_light_and_dark("app-settings", "Appearance")
+    click_label("Help")
+    wait_text("What is Work?")
+    save_light_and_dark("help", "What is Work?")
+    save_large_text("help", "What is Work?")
+    adb("shell", "input", "keyevent", "BACK")
+    click_label("About Spaces")
+    wait_text("One device. Many spaces.")
+    save_light_and_dark("about", "Private by design")
+    adb("shell", "input", "keyevent", "BACK")
+    wait_text("Appearance")
     adb("shell", "input", "keyevent", "BACK")
     wait_text("No apps to copy")
     check_navigation_buttons()
@@ -279,8 +331,10 @@ def main():
     assert int(user) > 0
     # A profile that Spaces is not part of must block setup.
     start("0", ACTIVITY)
-    wait_text("This phone can’t add one right now")
+    wait_text("Work isn’t available right now")
     assert not shows("Set up Work"), "Setup offered next to someone else's profile"
+    save_screen("setup-unavailable")
+    save_opening("opening")
     adb("shell", "cmd", "package", "install-existing", "--user", user, PKG)
     result = adb("shell", "dpm", "set-profile-owner", "--user", user, ADMIN)
     assert "Success" in result, "Fixture owner not assigned"
@@ -291,6 +345,14 @@ def main():
     assert not shows("Set up Work"), "Setup offered twice"
     assert shows("Copy Spaces QA Fixture to Work"), "The app cannot be copied"
     wait_text("5 apps")
+    start(user, ACTIVITY)
+    wait_text("Bring in your first app")
+    assert not shows("Add an app to Work") and not shows("Search apps"), "Controls for a list that is empty"
+    expect_capture(False, "Work has its own setting")
+    allow_captures()
+    wait_text("Bring in your first app")
+    save_screen("work-empty")
+    save_large_text("work-empty", "Copy from Personal")
     for name in EXTRAS[1:]:
         adb("shell", "cmd", "package", "install-existing", "--user", user, FIXTURE + "." + name)
     start("0", ACTIVITY)
@@ -306,7 +368,10 @@ def main():
     wait_gone("Mail")
     assert shows("Bank"), "Search does not find an app by name"
     save_screen("personal-search")
-    click_label("Close search")
+    adb("shell", "input", "text", "zz")
+    wait_text("No app called “banzz”")
+    save_screen("personal-nothing-found")
+    click_text("Clear search")
     wait_text("Mail")
     click_text("Bank")
     wait_text("Save the app file")
@@ -314,9 +379,11 @@ def main():
     adb("shell", "input", "keyevent", "BACK")
     adb("shell", "am", "start", "-W", "--user", user, "-n", ACTIVITY)
     wait_text("3 apps")
-    expect_capture(False, "Work has its own setting")
-    allow_captures()
-    wait_text("3 apps")
+    expect_capture(True, "Work remembers its own setting")
+    click_text("Frozen")
+    wait_text("Nothing is frozen")
+    save_screen("work-nothing-frozen")
+    click_text("All")
     click_label("Add an app to Work")
     wait_text("Install from a file")
     save_screen("work-add")
@@ -331,11 +398,17 @@ def main():
     start(user, ACTIVITY)
     wait_text("Spaces QA Fixture")
     wait_text("4 apps")
+    freeze_and_undo(user)
     click_label("Freeze Spaces QA Fixture")
     wait_text("4 apps, 1 frozen")
-    assert "suspended=true" in user_state(user), "Android does not list the app as suspended"
     save_screen("work")
     save_large_text("work", "Chat")
+    save_landscape("work", "4 apps, 1 frozen")
+    adb("shell", "am", "start", "-W", "--user", "0", "-n", ACTIVITY)
+    wait_text("Spaces QA Fixture")
+    assert not shows("Copy Spaces QA Fixture to Work"), "A frozen app was offered again"
+    start(user, ACTIVITY)
+    wait_text("4 apps, 1 frozen")
     click_label("Active")
     wait_gone("Thaw Spaces QA Fixture")
     click_text("All")
@@ -343,14 +416,28 @@ def main():
     wait_text("QA counter: 1")
     start(user, ACTIVITY)
     wait_text("4 apps, 1 frozen")
-    click_label("Thaw Spaces QA Fixture")
-    wait_text("is active again.")
-    assert "suspended=false" in user_state(user), "Android still lists the app as suspended"
+    click_text("Spaces QA Fixture")
+    wait_text("Thaw and open")
+    save_screen("work-frozen-app")
+    click_text("Thaw and open")
+    wait_text("QA counter: 2")
+    assert "hidden=false" in user_state(user), "Android still lists the app as hidden"
+    print("Verified: one tap thaws and opens a frozen app.", flush=True)
+    start(user, ACTIVITY)
+    wait_text("4 apps")
     click_text("Spaces QA Fixture")
     wait_text("Remove from Work")
     save_screen("work-app")
-    adb("shell", "input", "keyevent", "BACK")
-    adb("shell", "am", "start", "-W", "--user", "0", "-n", ACTIVITY)
+    click_text("App info")
+    end = time.monotonic() + 30
+    while "com.android.settings" not in adb("shell", "dumpsys", "window", "displays"):
+        assert time.monotonic() < end, "App info did not open Android's settings"
+        time.sleep(2)
+    print("Verified: App info opens Android's settings.", flush=True)
+    # Leave settings first. Android's test command can wait forever for a screen that was already drawn.
+    adb("shell", "input", "keyevent", "HOME")
+    adb("shell", "am", "force-stop", "--user", user, "com.android.settings")
+    adb("shell", "am", "start", "--user", "0", "-n", ACTIVITY)
     wait_text("In Work")
     assert not shows("Copy Spaces QA Fixture to Work"), "An app that is already in Work was offered again"
     start(user, COUNTER)

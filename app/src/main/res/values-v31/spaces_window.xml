@@ -1,0 +1,11 @@
+<resources>
+    <!-- Spaces opens with its own icon on slate, in light and dark alike. -->
+    <style name="SpacesLight" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowSplashScreenBackground">@color/spaces_window_work</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/spaces_launcher_foreground</item>
+    </style>
+    <style name="SpacesDark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowSplashScreenBackground">@color/spaces_window_work</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/spaces_launcher_foreground</item>
+    </style>
+</resources>

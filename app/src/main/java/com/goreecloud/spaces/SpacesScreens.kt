@@ -65,7 +65,7 @@ private fun SpaceHeader(title: String, subtitle: String, work: Boolean) = Box(
 
 /** The filters, which turn into a search field when asked. */
 @Composable
-private fun FilterRow(filters: List<String>, chosen: Int, choose: (Int) -> Unit, query: String?, search: (String?) -> Unit, settings: () -> Unit) {
+private fun FilterRow(empty: Boolean, filters: List<String>, chosen: Int, choose: (Int) -> Unit, query: String?, search: (String?) -> Unit, settings: () -> Unit) {
     if (query != null) {
         val focus = remember { FocusRequester() }
         OutlinedTextField(query, search, Modifier.fillMaxWidth().padding(horizontal = Edge).focusRequester(focus), singleLine = true,
@@ -77,13 +77,13 @@ private fun FilterRow(filters: List<String>, chosen: Int, choose: (Int) -> Unit,
     }
     Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup()) {
-            filters.forEachIndexed { i, name ->
+            if (!empty) filters.forEachIndexed { i, name ->
                 Text(name, Modifier.clip(CircleShape).selectable(i == chosen, role = Role.Tab) { choose(i) }.heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 12.dp),
                     color = if (i == chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = if (i == chosen) FontWeight.Bold else FontWeight.Medium, style = MaterialTheme.typography.bodyLarge)
             }
         }
-        GlyphButton(Glyphs.search, "Search apps") { search("") }
+        if (!empty) GlyphButton(Glyphs.search, "Search apps") { search("") }
         GlyphButton(Glyphs.settings, "Settings", onClick = settings)
     }
 }
@@ -102,10 +102,22 @@ private fun AppRow(pkg: String, label: String, note: String?, noteColor: Color, 
 }
 
 @Composable
-private fun EmptyNote(title: String, text: String) = Column(Modifier.padding(horizontal = Edge, vertical = 28.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    Text(title, style = MaterialTheme.typography.titleLarge)
-    Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+private fun EmptyNote(title: String, text: String, art: @Composable () -> Unit, more: @Composable ColumnScope.() -> Unit = {}) = Column(Modifier.padding(horizontal = Edge, vertical = 20.dp)) {
+    if (roomForArt()) { art(); Spacer(Modifier.height(28.dp)) }
+    Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
+    Text(text, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+    more()
 }
+
+/** A button that is only words, lined up with the text above it. */
+@Composable
+private fun WordButton(label: String, onClick: () -> Unit) =
+    TextButton(onClick, Modifier.offset(x = (-12).dp).heightIn(min = 48.dp)) { Text(label, style = MaterialTheme.typography.titleMedium) }
+
+@Composable
+private fun NothingFound(query: String, other: String?, clear: () -> Unit) = EmptyNote("No app called “${query.trim()}”",
+    if (other == null) "Check the spelling." else "Check the spelling, or look in $other.",
+    { LensArt(Modifier, MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.primary) }) { WordButton("Clear search", clear) }
 
 /** Moves between the two spaces. Each side is that profile's own copy of Spaces. */
 @Composable
@@ -159,8 +171,8 @@ internal fun PersonalScreen(apps: List<PersonalApp>, hasWork: Boolean, busy: Boo
     }
     SpacePage(notice, { SpaceSwitch(false, work) }) { padding ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-            item { SpaceHeader("Personal", count(apps.size), false) }
-            item { FilterRow(if (hasWork) listOf("All", "Only here", "Also in Work") else listOf("All"), filter, { filter = it }, query, { query = it }, settings) }
+            item { SpaceHeader("Personal", if (apps.isEmpty()) "No apps to copy" else count(apps.size), false) }
+            item { FilterRow(apps.isEmpty(), if (hasWork) listOf("All", "Only here", "Also in Work") else listOf("All"), filter, { filter = it }, query, { query = it }, settings) }
             item { if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Edge, vertical = 6.dp)) else Spacer(Modifier.height(16.dp)) }
             items(shown, key = { it.pkg }) { app ->
                 val note = if (app.copy == CopyState.UNAVAILABLE) "Too large or not readable" else null
@@ -178,8 +190,14 @@ internal fun PersonalScreen(apps: List<PersonalApp>, hasWork: Boolean, busy: Boo
                 }
             }
             if (shown.isEmpty()) item {
-                if (apps.isEmpty()) EmptyNote("No apps to copy", "Apps that came with your phone aren’t shown here.")
-                else EmptyNote("Nothing here", if (query != null) "No app matches that name." else "No app fits this filter.")
+                val bring = @Composable { BringArt(Modifier, MaterialTheme.colorScheme.primary) }
+                when {
+                    apps.isEmpty() -> EmptyNote("Your apps will show up here", "Install one on your phone, and you can copy it to Work. Apps that came with your phone aren’t shown.",
+                        { ShelfArt(Modifier.offset(x = (-5).dp), MaterialTheme.colorScheme.tertiary) })
+                    query != null -> NothingFound(query!!, if (hasWork) "Work" else null) { query = null }
+                    filter == 2 -> EmptyNote("Nothing copied yet", "Tap Copy next to an app to bring it to Work.", bring)
+                    else -> EmptyNote("Everything is in Work too", "Each copy has its own account and data.", bring)
+                }
             }
         }
     }
@@ -187,23 +205,23 @@ internal fun PersonalScreen(apps: List<PersonalApp>, hasWork: Boolean, busy: Boo
 
 @Composable
 internal fun WorkScreen(apps: List<AppEntry>, windowOpen: Boolean, busy: Boolean, notice: @Composable () -> Unit, closeWindow: () -> Unit,
-                        freeze: (AppEntry) -> Unit, show: (AppEntry) -> Unit, personal: () -> Unit, add: () -> Unit, settings: () -> Unit) {
+                        freeze: (AppEntry) -> Unit, show: (AppEntry) -> Unit, personal: () -> Unit, add: () -> Unit, file: () -> Unit, settings: () -> Unit) {
     var filter by rememberSaveable { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf<String?>(null) }
-    val frozen = apps.count { it.suspended }
+    val frozen = apps.count { it.frozen }
     val iceInk = SpacesColors.ice
     val shown = apps.filter { a ->
-        (query == null || a.label.contains(query!!.trim(), true)) && (query != null || filter == 0 || (filter == 2) == a.suspended)
+        (query == null || a.label.contains(query!!.trim(), true)) && (query != null || filter == 0 || (filter == 2) == a.frozen)
     }
     SpacePage(notice, {
         SpaceSwitch(true, personal)
-        FilledIconButton(add, Modifier.size(60.dp), colors = IconButtonDefaults.filledIconButtonColors(Color.White, SpacesColors.ink)) {
+        if (apps.isNotEmpty()) FilledIconButton(add, Modifier.size(60.dp), colors = IconButtonDefaults.filledIconButtonColors(Color.White, SpacesColors.ink)) {
             Icon(Glyphs.add, "Add an app to Work", Modifier.size(26.dp))
         }
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-            item { SpaceHeader("Work", count(apps.size) + if (frozen > 0) ", $frozen frozen" else "", true) }
-            item { FilterRow(listOf("All", "Active", "Frozen"), filter, { filter = it }, query, { query = it }, settings) }
+            item { SpaceHeader("Work", if (apps.isEmpty()) "No apps yet" else count(apps.size) + if (frozen > 0) ", $frozen frozen" else "", true) }
+            item { FilterRow(apps.isEmpty(), listOf("All", "Active", "Frozen"), filter, { filter = it }, query, { query = it }, settings) }
             item { if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Edge, vertical = 6.dp)) else Spacer(Modifier.height(16.dp)) }
             if (windowOpen) item {
                 Row(Modifier.padding(start = Edge, end = 12.dp, bottom = 8.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
@@ -213,16 +231,25 @@ internal fun WorkScreen(apps: List<AppEntry>, windowOpen: Boolean, busy: Boolean
                 }
             }
             items(shown, key = { it.pkg }) { app ->
-                AppRow(app.pkg, app.label, if (app.suspended) "Frozen" else "Active", if (app.suspended) iceInk else MaterialTheme.colorScheme.onSurfaceVariant, app.suspended, { show(app) }) {
+                AppRow(app.pkg, app.label, if (app.frozen) "Frozen" else "Active", if (app.frozen) iceInk else MaterialTheme.colorScheme.onSurfaceVariant, app.frozen, { show(app) }) {
                     IconButton({ freeze(app) }, Modifier.size(48.dp), enabled = !busy, colors = IconButtonDefaults.iconButtonColors(
-                        if (app.suspended) iceInk else Color.Transparent, if (app.suspended) SpacesColors.onIce else MaterialTheme.colorScheme.onSurfaceVariant)) {
-                        Icon(Glyphs.freeze, (if (app.suspended) "Thaw " else "Freeze ") + app.label)
+                        if (app.frozen) iceInk else Color.Transparent, if (app.frozen) SpacesColors.onIce else MaterialTheme.colorScheme.onSurfaceVariant)) {
+                        Icon(Glyphs.freeze, (if (app.frozen) "Thaw " else "Freeze ") + app.label)
                     }
                 }
             }
             if (shown.isEmpty()) item {
-                if (apps.isEmpty()) EmptyNote("No apps yet", "Tap + to copy one from Personal, or to install one from a file.")
-                else EmptyNote("Nothing here", if (query != null) "No app matches that name." else if (filter == 2) "No app is frozen." else "Every app is frozen.")
+                when {
+                    apps.isEmpty() -> EmptyNote("Bring in your first app", "Copy one you already have. It gets its own account and data here.", { BringArt(Modifier, MaterialTheme.colorScheme.primary) }) {
+                        Button(personal, Modifier.padding(top = 22.dp, bottom = 8.dp).heightIn(min = 56.dp), contentPadding = PaddingValues(horizontal = 26.dp)) {
+                            Text("Copy from Personal", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        }
+                        WordButton("Install from a file", file)
+                    }
+                    query != null -> NothingFound(query!!, "Personal") { query = null }
+                    filter == 2 -> EmptyNote("Nothing is frozen", "Tap the snowflake next to an app to stop it running and notifying. Its data stays.", { FlakeArt(Modifier) })
+                    else -> EmptyNote("Everything is frozen", "Tap a snowflake to let that app run again.", { FlakeArt(Modifier) })
+                }
             }
         }
     }
@@ -240,16 +267,19 @@ private fun Fact(glyph: ImageVector, text: String) = Row(horizontalArrangement =
 @Composable
 internal fun SetupScreen(available: Boolean, notice: @Composable () -> Unit, start: () -> Unit, later: () -> Unit) = Box(Page.background(MaterialTheme.colorScheme.background)) {
     Column(Page.verticalScroll(rememberScrollState())) {
-        if (roomForArt()) Box(Modifier.fillMaxWidth().clipToBounds().statusBarsPadding()) {
+        if (!available) Column(Modifier.widthIn(max = 640.dp).padding(horizontal = Edge).statusBarsPadding().padding(top = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (roomForArt()) ShutArt(Modifier.padding(bottom = 24.dp))
+            Text("Work isn’t available right now", Modifier.semantics { heading() }, style = MaterialTheme.typography.displaySmall)
+            Text("Android isn’t allowing a new work profile. This phone may already have one, from a job or a school. If so, leave it as it is.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+        } else if (roomForArt()) Box(Modifier.fillMaxWidth().clipToBounds().statusBarsPadding()) {
             BriefcaseArt(Modifier.offset(x = (-46).dp, y = 4.dp).size(330.dp, 285.dp), MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.background)
         } else Spacer(Modifier.statusBarsPadding().height(32.dp))
-        Column(Modifier.widthIn(max = 640.dp).padding(horizontal = Edge).padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        if (available) Column(Modifier.widthIn(max = 640.dp).padding(horizontal = Edge).padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Text("Give work its own space", Modifier.semantics { heading() }.padding(bottom = 4.dp), style = MaterialTheme.typography.displaySmall)
             Fact(Glyphs.lock, "Its own apps, accounts and files, kept apart from yours.")
-            if (available) {
-                Fact(Glyphs.done, "Android asks you first. Its screens mention an IT admin: here, that’s only Spaces on this phone.")
-                Fact(Glyphs.remove, "Removing it later erases what’s inside it.")
-            } else Fact(Glyphs.info, "This phone can’t add one right now. It may already have a work profile, or Android doesn’t allow a new one.")
+            Fact(Glyphs.done, "Android asks you first. Its screens mention an IT admin: here, that’s only Spaces on this phone.")
+            Fact(Glyphs.remove, "Removing it later erases what’s inside it.")
         }
         Spacer(Modifier.height(190.dp).navigationBarsPadding())
     }
@@ -257,8 +287,10 @@ internal fun SetupScreen(available: Boolean, notice: @Composable () -> Unit, sta
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         notice()
         Spacer(Modifier.height(8.dp))
-        if (available) BigButton("Set up Work", true, start)
-        TextButton(later, Modifier.heightIn(min = 48.dp)) { Text(if (available) "Not now" else "See my apps") }
+        if (available) {
+            BigButton("Set up Work", true, start)
+            TextButton(later, Modifier.heightIn(min = 48.dp)) { Text("Not now") }
+        } else BigButton("See my apps", true, later)
     }
 }
 
@@ -386,12 +418,21 @@ internal fun ActionSheet(title: String, text: String, picture: (@Composable () -
 }
 
 @Composable
-private fun PlainPage(title: String, back: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Column(
+private fun BackRow(back: () -> Unit) = Box(Modifier.padding(start = 12.dp, top = 8.dp)) { GlyphButton(Glyphs.back, "Back", MaterialTheme.colorScheme.onSurface, back) }
+
+/** A page with words and, beside its title, a picture of what it is for. */
+@Composable
+private fun PlainPage(title: String, back: () -> Unit, art: @Composable (Modifier) -> Unit, content: @Composable ColumnScope.() -> Unit) = Column(
     Page.background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).systemBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally
 ) {
     Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
-        Box(Modifier.padding(start = 12.dp, top = 8.dp)) { GlyphButton(Glyphs.back, "Back", MaterialTheme.colorScheme.onSurface, back) }
-        Text(title, Modifier.padding(horizontal = Edge).padding(top = 8.dp, bottom = 28.dp).semantics { heading() }, style = MaterialTheme.typography.displayMedium)
+        Box(Modifier.fillMaxWidth()) {
+            if (roomForArt()) art(Modifier.align(Alignment.TopEnd))
+            Column {
+                BackRow(back)
+                Text(title, Modifier.padding(horizontal = Edge).padding(top = 20.dp, bottom = 28.dp).semantics { heading() }, style = MaterialTheme.typography.displayMedium)
+            }
+        }
         content()
         Spacer(Modifier.height(32.dp))
     }
@@ -448,7 +489,8 @@ private fun ScreenshotChoice(screenshots: GoreeScreenshots) {
 }
 
 @Composable
-internal fun SettingsScreen(screenshots: GoreeScreenshots, appearance: Int?, choose: (Int) -> Unit, version: String, help: () -> Unit, report: () -> Unit, about: () -> Unit, back: () -> Unit) = PlainPage("Settings", back) {
+internal fun SettingsScreen(screenshots: GoreeScreenshots, appearance: Int?, choose: (Int) -> Unit, version: String, help: () -> Unit, report: () -> Unit, about: () -> Unit, back: () -> Unit) = PlainPage("Settings", back,
+    { SlidersArt(it.offset(x = 78.dp), MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.background) }) {
     // Work always looks the same, and Android 11 has no per-app choice.
     if (appearance != null) Choice("Appearance", "Spaces only, not the rest of your phone.", listOf("Match phone", "Light", "Dark"), appearance, choose)
     ScreenshotChoice(screenshots)
@@ -464,26 +506,36 @@ private fun Answer(question: String, answer: String) = Column(Modifier.padding(h
 }
 
 @Composable
-internal fun HelpScreen(back: () -> Unit) = PlainPage("Help", back) {
+internal fun HelpScreen(back: () -> Unit) = PlainPage("Help", back, { BubbleArt(it.offset(x = 36.dp, y = 4.dp)) }) {
+    // Keeps the words clear of the bubble's tail.
+    if (roomForArt()) Spacer(Modifier.height(24.dp))
     Answer("What is Work?", "A second space that Android keeps apart from yours. Apps there have their own accounts and files.")
     Answer("What does copying an app do?", "It installs the same app in Work. Nothing you did in it comes along, so you sign in again.")
     Answer("Why can’t some apps be copied?", "Apps that came with your phone aren’t shown, and apps over 512 MB are too large for now. A few apps also refuse to run as a copy.")
-    Answer("What does freezing do?", "The app stops running and stops notifying you. Its data stays, and thawing brings it back.")
+    Answer("What does freezing do?", "The app stops running and stops notifying you, and its icon leaves your app drawer. Its data stays, and thawing brings it all back.")
     Answer("How do I remove Work?", "In Android’s settings, look for the work profile and remove it. That erases every app and file in it.")
 }
 
 @Composable
-internal fun AboutScreen(version: String, source: () -> Unit, back: () -> Unit) = PlainPage("About Spaces", back) {
-    Answer("Version", version)
-    Answer("Development preview", "Work profiles behave differently from phone to phone. Keep a copy of anything important.")
-    Answer("Private by design", "No account, ads, tracking or cloud. Nothing leaves your phone.")
-    Answer("Open source", "Spaces is free under the Apache License 2.0. It uses GoreeCloud UI (MIT) and the Figtree typeface (SIL Open Font License 1.1).")
-    SettingLine(Glyphs.open, "See the source code", open = source)
+internal fun AboutScreen(version: String, source: () -> Unit, back: () -> Unit) = Column(
+    Page.background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).systemBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally
+) {
+    Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
+        BackRow(back)
+        if (roomForArt()) SpacesIcon(148.dp, Modifier.padding(start = Edge, top = 12.dp).size(148.dp))
+        Text("Spaces", Modifier.padding(horizontal = Edge).padding(top = 24.dp).semantics { heading() }, style = MaterialTheme.typography.displayMedium)
+        Text("One device. Many spaces.", Modifier.padding(horizontal = Edge).padding(top = 4.dp, bottom = 30.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+        Answer("Private by design", "No account, ads, tracking or cloud. Nothing leaves your phone.")
+        Answer("Development preview", "Work profiles behave differently from phone to phone. Keep a copy of anything important.")
+        Answer("Open source", "Apache License 2.0, with GoreeCloud UI (MIT) and the Figtree typeface (SIL Open Font License 1.1).")
+        SettingLine(Glyphs.open, "See the source code", open = source)
+        Text(version, Modifier.padding(horizontal = Edge, vertical = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+    }
 }
 
 /** A profile that someone else manages. Spaces can look, but has nothing to offer. */
 @Composable
 internal fun OtherWorkScreen() = Column(Page.background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState())) {
     SpaceHeader("Work", "Managed by another app", true)
-    EmptyNote("Nothing to do here", "Another app looks after this work profile, so Spaces can’t change it.")
+    EmptyNote("Nothing to do here", "Another app looks after this work profile, so Spaces can’t change it.", { ShutArt(Modifier) })
 }
