@@ -33,10 +33,16 @@ class GuardTest {
   assertFalse(Guard.canReceiveCopy(SpaceRole.OWNED_WORK,"file","0@$own.reviewed",own))
   for (bad in listOf(null,"","$own.reviewed","x@$own.reviewed","0@$own.reviewed.evil","0@evil.$own.reviewed","0@com-goreecloud-spaces.reviewed","0@0@$own.reviewed","0@media"))
    assertFalse(Guard.canReceiveCopy(SpaceRole.OWNED_WORK,"content",bad,own))
-  assertEquals(CopyState.IN_WORK,Guard.copyState(true,true,false))
-  assertEquals(CopyState.SPLIT,Guard.copyState(false,true,true))
-  assertEquals(CopyState.READY,Guard.copyState(false,false,true))
-  assertEquals(CopyState.UNAVAILABLE,Guard.copyState(false,false,false))
+  assertEquals(CopyState.IN_WORK,Guard.copyState(true,false))
+  assertEquals(CopyState.READY,Guard.copyState(false,true))
+  assertEquals(CopyState.UNAVAILABLE,Guard.copyState(false,false))
+  assertTrue(Guard.canCopy(SpaceRole.PERSONAL,own,"com.example.app",false))
+  assertFalse(Guard.canCopy(SpaceRole.PERSONAL,own,own,false))
+  assertFalse(Guard.canCopy(SpaceRole.PERSONAL,own,"com.example.app",true))
+  assertFalse(Guard.canCopy(SpaceRole.OWNED_WORK,own,"com.example.app",false))
+  val max=BoundedApkCopy.MAX_BYTES
+  assertTrue(Guard.canTransfer(listOf(1L,2L)) && Guard.canTransfer(listOf(max)))
+  for (bad in listOf(emptyList(),listOf(0L),listOf(1L,0L),listOf(max,1L),listOf(max+1),List(129){1L})) assertFalse(Guard.canTransfer(bad))
  }
  @Test fun importRequiresOwnedProfilePermissionAndContentUri() {
   assertTrue(Guard.canImportApk(SpaceRole.OWNED_WORK,true,"content"))

@@ -2,14 +2,20 @@ package com.goreecloud.spaces
 
 import android.app.Activity
 import android.app.Instrumentation
-import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.os.Bundle
 import androidx.core.content.FileProvider
 import java.io.File
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 /** Test-only runner. The fixture APK is bundled in the instrumentation APK, never the shipping app. */
 class ImportQaRunner : Instrumentation() {
     private val fixturePackage = "com.goreecloud.spaces.qa"
+    private var partsFolder: File? = null
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         if (arguments?.getString("disposable") != "yes" ||
@@ -19,6 +25,7 @@ class ImportQaRunner : Instrumentation() {
             })
             return
         }
+        partsFolder = arguments.getString("parts")?.let(::File)
         start()
     }
     override fun onStart() {
@@ -26,6 +33,7 @@ class ImportQaRunner : Instrumentation() {
         try {
             exercise()
             exerciseExpiry()
+            exerciseParts(checkNotNull(partsFolder) { "Parts fixture required" })
             result.putString("stream", "\nSPACES_IMPORT_QA_PASS\n")
             finish(Activity.RESULT_OK, result)
         } catch (e: Throwable) {
@@ -53,6 +61,56 @@ class ImportQaRunner : Instrumentation() {
             window.close()
         }
     }
+    /** Android, not Spaces, decides whether files belong together. Nothing here is ever confirmed or installed. */
+    private fun exerciseParts(folder: File) {
+        val target = targetContext
+        val importer = ApkImport(target)
+        val window = InstallWindow(target)
+        val sessions = InstallSession(target)
+        val handover = File(target.cacheDir, "outgoing-apks/qa").apply { deleteRecursively(); check(mkdirs()) }
+        fun review(vararg names: String) = importer.prepare(names.map { name ->
+            val copy = File(handover, "$name.apk").also { if (!it.exists()) File(folder, "$name.apk").copyTo(it) }
+            FileProvider.getUriForFile(target, target.packageName + ".reviewed", copy)
+        })
+        fun answer(review: ImportReview): InstallEvent {
+            val id = sessions.create(review, "", true)
+            return try {
+                runBlocking { withTimeout(60_000) {
+                    val reply = async(start = CoroutineStart.UNDISPATCHED) { InstallEvents.flow.first { it.session == id } }
+                    sessions.commit(id)
+                    reply.await()
+                } }
+            } finally { sessions.abandon(id); importer.discard(review) }
+        }
+        try {
+            val blocked = review("base", "part")
+            expectRejected { sessions.create(blocked, "", true) }
+            check(window.open()) { "Window did not open for parts" }
+            // A part that changes after the review must not reach Android.
+            blocked.parts.single().file.appendBytes(byteArrayOf(1))
+            expectRejected { sessions.create(blocked, "", true) }
+            importer.discard(blocked)
+            check(importer.restoreReview(importer.saveReview(blocked)) == blocked) { "Parts lost in the saved review" }
+            check(importer.restoreReview(importer.saveReview(blocked).apply { putStringArrayList("part-files", arrayListOf("../x.apk")) }) == null) { "Unsafe part name accepted" }
+            for ((what, files, expected) in listOf(
+                Triple("a missing part", listOf("base"), InstallProblem.PARTS),
+                Triple("a part signed by someone else", listOf("base", "stranger"), InstallProblem.INVALID),
+                Triple("the same part twice", listOf("base", "part", "again"), InstallProblem.INVALID),
+            )) {
+                if ("again" in files) File(folder, "part.apk").copyTo(File(handover, "again.apk"), true)
+                val event = answer(review(*files.toTypedArray()))
+                sendStatus(0, Bundle().apply { putString("stream", "QA $what: status=${event.status} ${event.message}\n") })
+                check(event.status != PackageInstaller.STATUS_PENDING_USER_ACTION && event.status != PackageInstaller.STATUS_SUCCESS) { "Android accepted $what" }
+                check(InstallProblem.from(event.status, event.message) == expected) { "$what was explained as ${InstallProblem.from(event.status, event.message)}" }
+            }
+            val event = answer(review("base", "part"))
+            check(event.status == PackageInstaller.STATUS_PENDING_USER_ACTION && sessions.trusted(event.question) != null) { "Android did not ask about a complete set: ${event.status} ${event.message}" }
+            check(sessions.trusted(android.content.Intent().setClassName(fixturePackage, "$fixturePackage.CounterActivity")) == null) { "A question from an ordinary app was trusted" }
+        } finally {
+            handover.deleteRecursively()
+            window.close()
+        }
+    }
     private fun exercise() {
         val target = targetContext
         check(target.role() == SpaceRole.OWNED_WORK) { "Owned QA work profile required" }
@@ -71,7 +129,8 @@ class ImportQaRunner : Instrumentation() {
         check(access == InstallAccess.OWN_PROTECTION) { "Default owned-profile protection not recognized: $access" }
         val dir = File(target.cacheDir, "reviewed-apks")
         check(dir.isDirectory || dir.mkdirs())
-        val source = File.createTempFile("spaces-qa-source-", ".apk", dir)
+        val outside = File(target.cacheDir, "outgoing-apks").apply { mkdirs() }
+        val source = File.createTempFile("spaces-qa-source-", ".apk", outside)
         var review: ImportReview? = null
         try {
             context.assets.open("qa-fixture.apk").use { input ->
@@ -86,35 +145,36 @@ class ImportQaRunner : Instrumentation() {
             expectRejected { importer.verifyReview(item, "0".repeat(64)) }
             importer.verifyReview(item, item.receipt.sha256)
             // Review works while installs are blocked; handing the file over does not.
-            expectRejected { importer.reviewedUri(item, item.receipt.sha256) }
+            val sessions = InstallSession(target)
+            expectRejected { sessions.create(item, item.receipt.sha256, false) }
             check(window.open()) { "Install window did not open" }
             check(window.isOpen() && importer.access() == InstallAccess.ALLOWED) { "Install still blocked: ${importer.access()}" }
-            val reviewed = importer.reviewedUri(item, item.receipt.sha256)
-            check(reviewed != uri && reviewed.scheme == "content")
-            target.contentResolver.openInputStream(reviewed)!!.use { BoundedApkCopy.verify(it, item.receipt) }
+            expectRejected { sessions.create(item, "0".repeat(64), false) }
+            // What Spaces staged is never offered to other apps.
+            expectRejected { FileProvider.getUriForFile(target, target.packageName + ".reviewed", item.file) }
             // A changed staged file must fail even with the original valid receipt.
             item.file.appendBytes(byteArrayOf(1))
             expectRejected { importer.verifyReview(item, item.receipt.sha256) }
             importer.discard(item)
             check(!item.file.exists())
             review = null
-            // Re-stage untouched bytes and verify a production installer intent can resolve.
+            // Re-stage untouched bytes and hand them to a real session, without committing it.
             val fresh = importer.prepare(uri)
             review = fresh
-            val intent = importer.installerIntent(fresh, fresh.receipt.sha256)
-            check(intent.component != null &&
-                intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0 &&
-                intent.flags and (Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION) == 0)
-            check(intent.data != uri)
+            val open = sessions.create(fresh, fresh.receipt.sha256, false)
+            check(sessions.isOpen(open)) { "Session not created" }
+            sessions.abandon(open)
+            check(!sessions.isOpen(open)) { "Session survived being abandoned" }
             check(window.close() && !window.isOpen()) { "Install window did not close" }
             check(importer.access() == InstallAccess.OWN_PROTECTION) { "Protection not restored" }
-            expectRejected { importer.installerIntent(fresh, fresh.receipt.sha256) }
+            expectRejected { sessions.create(fresh, fresh.receipt.sha256, false) }
             // Fixture already installed in the owned work profile by the isolation test.
             val restored = importer.restoreReview(importer.saveReview(fresh))
             check(restored == fresh) { "Pending review metadata round trip failed" }
             val invalid = importer.saveReview(fresh).apply { putString("file", "../spaces-escape.apk") }
             check(importer.restoreReview(invalid) == null) { "Unsafe saved path accepted" }
             check(importer.verifyInstalled(fresh, true) == InstallOutcome.MATCH)
+            check(importer.verifyInstalled(fresh.copy(parts = listOf(StagedFile(fresh.file, fresh.receipt))), true) == InstallOutcome.MISMATCH)
             check(importer.verifyInstalled(fresh, false) == InstallOutcome.NOT_CONFIRMED)
             check(importer.verifyInstalled(fresh.copy(version = fresh.version + 1), true) == InstallOutcome.MISMATCH)
             // Synthetic result flags exercise metadata comparison, not actual installer consent.

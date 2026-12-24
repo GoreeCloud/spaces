@@ -160,11 +160,7 @@ internal fun PersonalScreen(apps: List<PersonalApp>, hasWork: Boolean, busy: Boo
             item { FilterRow(if (hasWork) listOf("All", "Only here", "Also in Work") else listOf("All"), filter, { filter = it }, query, { query = it }, settings) }
             item { if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Edge, vertical = 6.dp)) else Spacer(Modifier.height(16.dp)) }
             items(shown, key = { it.pkg }) { app ->
-                val note = when (app.copy) {
-                    CopyState.SPLIT -> "Comes in parts, can’t be copied yet"
-                    CopyState.UNAVAILABLE -> "Can’t be copied"
-                    else -> null
-                }
+                val note = if (app.copy == CopyState.UNAVAILABLE) "Too large or not readable" else null
                 AppRow(app.pkg, app.label, note, MaterialTheme.colorScheme.onSurfaceVariant, false, { show(app) }) {
                     when (app.copy) {
                         CopyState.READY -> FilledTonalButton({ copy(app) }, Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Copy ${app.label} to Work" }, enabled = !busy,
@@ -316,7 +312,7 @@ internal fun CopyScreen(review: ImportReview?, face: ReviewFace?, fromPersonal: 
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                Step(if (review == null) StepState.NOW else StepState.DONE, if (review == null) "Checking the app file" else "App file checked")
+                Step(if (review == null) StepState.NOW else StepState.DONE, if (review == null) "Checking the app" else if (review.parts.isEmpty()) "App file checked" else "${review.files.size} app files checked")
                 when (access) {
                     InstallAccess.OWN_PROTECTION -> Step(if (review == null) StepState.LATER else StepState.NOW, "Allow this install", "Work blocks new apps until you say so. The block comes back afterward, or after about 10 minutes.")
                     InstallAccess.PERMISSION_REQUIRED -> Step(StepState.NOW, "Let Spaces install apps", "Android asks for this once. Turn on “Allow from this source”, then come back.")
@@ -326,9 +322,10 @@ internal fun CopyScreen(review: ImportReview?, face: ReviewFace?, fromPersonal: 
                 Step(if (access == InstallAccess.ALLOWED && review != null) StepState.NOW else StepState.LATER, "Confirm in Android")
             }
             if (review != null) Column(Modifier.padding(horizontal = Edge)) {
-                TextButton({ details = !details }, Modifier.offset(x = (-12).dp).padding(top = 12.dp).heightIn(min = 48.dp)) { Text(if (details) "Hide file details" else "Show file details") }
+                TextButton({ details = !details }, Modifier.offset(x = (-12).dp).padding(top = 12.dp).heightIn(min = 48.dp)) { Text(if (details) "Hide details" else "Show details") }
                 if (details) Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Detail("Package", review.pkg); Detail("Version", "${review.version} · ${review.receipt.bytes} bytes"); Detail("SHA-256", review.receipt.sha256)
+                    Detail("Package", review.pkg); Detail("Version", "${review.version} · ${review.bytes} bytes"); Detail(if (review.parts.isEmpty()) "SHA-256" else "SHA-256 of the main file", review.receipt.sha256)
+                    if (review.parts.isNotEmpty()) Detail("SHA-256 of the other files", review.parts.joinToString("\n") { it.receipt.sha256 })
                     Detail(if (review.signers.size == 1) "Signer" else "Signers", review.signers.joinToString("\n"))
                     Text("The file states its own signer. Compare the SHA-256 with one you trust.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     OutlinedTextField(expected, { expected = it }, Modifier.fillMaxWidth(), label = { Text("Expected SHA-256 (optional)") }, isError = !digestFits,
@@ -437,7 +434,7 @@ private fun Answer(question: String, answer: String) = Column(Modifier.padding(h
 internal fun HelpScreen(back: () -> Unit) = PlainPage("Help", back) {
     Answer("What is Work?", "A second space that Android keeps apart from yours. Apps there have their own accounts and files.")
     Answer("What does copying an app do?", "It installs the same app in Work. Nothing you did in it comes along, so you sign in again.")
-    Answer("Why can’t some apps be copied?", "Many apps arrive on your phone in several parts. Spaces can only copy apps that are a single file for now.")
+    Answer("Why can’t some apps be copied?", "Apps that came with your phone aren’t shown, and apps over 512 MB are too large for now. A few apps also refuse to run as a copy.")
     Answer("What does freezing do?", "The app stops running and stops notifying you. Its data stays, and thawing brings it back.")
     Answer("How do I remove Work?", "In Android’s settings, look for the work profile and remove it. That erases every app and file in it.")
 }

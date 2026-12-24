@@ -5,6 +5,8 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 
+import split_fixture
+
 SERIAL = "emulator-5554"
 PKG = "com.goreecloud.spaces"
 ADMIN = PKG + "/.SpacesAdmin"
@@ -307,9 +309,12 @@ def main():
     test_apk = "app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
     adb("install", "--user", user, "-t", test_apk)
     adb("shell", "appops", "set", "--user", user, PKG, "REQUEST_INSTALL_PACKAGES", "allow")
+    parts = "/data/local/tmp/spaces-qa-parts"
+    adb("push", split_fixture.build(os.path.join(os.environ["RUNNER_TEMP"], "spaces-parts")), parts)
+    adb("shell", "chmod", "-R", "a+rX", parts)
     try:
         report = subprocess.check_output(["adb", "-s", SERIAL, "shell", "am", "instrument", "--user", user,
-            "-w", "-e", "disposable", "yes", PKG + ".test/com.goreecloud.spaces.ImportQaRunner"],
+            "-w", "-e", "disposable", "yes", "-e", "parts", parts, PKG + ".test/com.goreecloud.spaces.ImportQaRunner"],
             text=True, timeout=120)
         print(report, flush=True)
         if "SPACES_IMPORT_QA_PASS" not in report or "SPACES_IMPORT_QA_FAIL" in report:

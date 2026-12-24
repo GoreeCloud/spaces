@@ -41,35 +41,45 @@ internal object BoundedApkCopy {
     }
 }
 
-/** A checked copy of one app's file, waiting for Work to take it. */
-internal class OutgoingCopy(val app: ExportApp, val file: File, val uri: Uri)
+/** Checked copies of one app's files, waiting for Work to take them. The main file comes first. */
+internal class OutgoingCopy(val pkg: String, val label: String, val folder: File, val uris: List<Uri>)
 
 internal class ApkExport(private val context: Context) {
     private val outgoing = File(context.cacheDir, "outgoing-apks")
+    private fun copyable(pkg: String): ApplicationInfo = pm.getApplicationInfo(pkg, 0).also {
+        check(Guard.canCopy(context.role(), context.packageName, it.packageName, it.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0))
+    }
+    /** Changes whenever the app is updated, so files from two versions cannot be mixed. */
+    private fun state(info: ApplicationInfo) = Pair(pm.getPackageInfo(info.packageName, 0).let { it.longVersionCode to it.lastUpdateTime }, info.apkFiles().map { it.path to it.length() })
     fun stage(pkg: String): OutgoingCopy {
-        check(context.role() == SpaceRole.PERSONAL)
-        val info = eligible().single { it.packageName == pkg }
-        val selection = checkNotNull(inspect(info))
+        val info = copyable(pkg)
+        val before = state(info)
+        val sources = info.apkFiles()
+        check(Guard.canTransfer(sources.map { it.length() }))
         check(outgoing.isDirectory || outgoing.mkdirs())
-        val file = File.createTempFile("spaces-", ".apk", outgoing)
+        val folder = java.nio.file.Files.createTempDirectory(outgoing.toPath(), "spaces-").toFile()
         try {
-            val receipt = File(info.sourceDir).inputStream().use { i -> file.outputStream().use { o -> BoundedApkCopy.copy(i, o, selection.bytes) } }
-            check(eligible().singleOrNull { it.packageName == pkg }?.let { inspect(it) } == selection) { "App changed while copying" }
-            file.inputStream().use { BoundedApkCopy.verify(it, receipt) }
-            return OutgoingCopy(selection, file, FileProvider.getUriForFile(context, context.packageName + ".reviewed", file))
+            val files = sources.mapIndexed { i, source ->
+                val file = File(folder, "part-$i.apk")
+                val receipt = source.inputStream().use { from -> file.outputStream().use { to -> BoundedApkCopy.copy(from, to, source.length()) } }
+                file.inputStream().use { BoundedApkCopy.verify(it, receipt) }
+                file
+            }
+            check(state(copyable(pkg)) == before) { "App changed while copying" }
+            return OutgoingCopy(pkg, info.loadLabel(pm).toString(), folder, files.map { FileProvider.getUriForFile(context, context.packageName + ".reviewed", it) })
         } catch (e: Exception) {
-            file.delete()
+            folder.deleteRecursively()
             throw e
         }
     }
     fun discard(copy: OutgoingCopy) {
-        context.revokeUriPermission(copy.uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        copy.file.delete()
+        copy.uris.forEach { context.revokeUriPermission(it, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        copy.folder.deleteRecursively()
     }
     /** Clears copies left behind by a crash. */
     fun expire() {
         val cutoff = System.currentTimeMillis() - 24L * 60 * 60 * 1000
-        outgoing.listFiles()?.filter { it.isFile && it.lastModified() < cutoff }?.forEach { it.delete() }
+        outgoing.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.deleteRecursively() }
     }
     private val pm = context.packageManager
     private fun eligible(): List<ApplicationInfo> {

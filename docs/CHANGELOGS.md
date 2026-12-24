@@ -2,6 +2,18 @@
 
 There are no releases yet. These are development versions.
 
+## 0.1.0-dev.8 (build 8) — December 24, 2026
+
+**Added**
+
+- Apps that come in several files can be copied to Work, up to 512 MB in all. Many apps from app stores come this way.
+- When Android refuses an app, Spaces says why, such as too little space or a missing file.
+
+**Changed**
+
+- Spaces now hands apps to Android through its package installer sessions. Android gets every file together and refuses a set that is incomplete, mixed, or signed by different people. Spaces no longer shares a file with the installer.
+- You can cancel while Android is asking.
+
 ## 0.1.0-dev.7 (build 7) — December 23, 2026
 
 **Changed**

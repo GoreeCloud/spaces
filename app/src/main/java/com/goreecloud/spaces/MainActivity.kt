@@ -5,6 +5,7 @@ import android.app.UiModeManager
 import android.content.Intent
 import android.graphics.Color as WindowColor
 import android.graphics.drawable.ColorDrawable
+import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -56,6 +57,10 @@ class MainActivity : ComponentActivity() {
     private var installAccess by mutableStateOf(InstallAccess.UNAVAILABLE)
     private var windowOpen by mutableStateOf(false)
     private var handedOff: ImportReview? = null
+    private var sessionId = -1
+    /** Android's unanswered question, so it can be asked again if its window disappears. */
+    private var question: Intent? = null
+    private val sessions by lazy { InstallSession(this) }
     /** True when Personal opened this screen to copy one app. It closes when that is over. */
     private var receiving by mutableStateOf(false)
     private var outgoing: OutgoingCopy? = null
@@ -97,12 +102,12 @@ class MainActivity : ComponentActivity() {
             // Asks Android, rather than trusting the answer that came back from the other profile.
             val arrived = withContext(Dispatchers.IO) {
                 exporter.discard(sent)
-                runCatching { engine.snapshot() }.getOrNull()?.also { state = it }?.personal?.any { it.pkg == sent.app.pkg && it.copy == CopyState.IN_WORK } == true
+                runCatching { engine.snapshot() }.getOrNull()?.also { state = it }?.personal?.any { it.pkg == sent.pkg && it.copy == CopyState.IN_WORK } == true
             }
             say(when {
-                arrived && result.resultCode == Activity.RESULT_OK -> "${sent.app.label} is in Work now."
-                arrived || result.resultCode == RESULT_UNSURE -> "${sent.app.label} may be in Work, but Spaces could not confirm the copy. Check Work before using it."
-                else -> "${sent.app.label} was not copied."
+                arrived && result.resultCode == Activity.RESULT_OK -> "${sent.label} is in Work now."
+                arrived || result.resultCode == RESULT_UNSURE -> "${sent.label} may be in Work, but Spaces could not confirm the copy. Check Work before using it."
+                else -> "${sent.label} was not copied. ${InstallProblem.at(result.data?.getIntExtra(PROBLEM, 0) ?: 0).text}".trim()
             })
         }
     }
@@ -112,7 +117,7 @@ class MainActivity : ComponentActivity() {
             try {
                 val staged = withContext(Dispatchers.IO) { exporter.stage(app.pkg) }
                 outgoing = staged
-                copyResult.launch(engine.copyIntent(staged.uri))
+                copyResult.launch(engine.copyIntent(staged.uris))
             } catch (_: Exception) {
                 outgoing?.let { withContext(Dispatchers.IO) { exporter.discard(it) } }
                 outgoing = null
@@ -154,12 +159,12 @@ class MainActivity : ComponentActivity() {
         if (!withContext(Dispatchers.IO) { installWindow.close() }) say("Android did not confirm that new apps are blocked again. Try again.")
         refreshAccess()
     }
-    private fun review(uri: Uri) {
+    private fun review(uris: List<Uri>) {
         busy = true
         notice = null
         lifecycleScope.launch {
             try {
-                val prepared = withContext(Dispatchers.IO) { importer.prepare(uri) }
+                val prepared = withContext(Dispatchers.IO) { importer.prepare(uris) }
                 face = withContext(Dispatchers.IO) { importer.face(prepared) }
                 importReview = prepared
                 refreshAccess()
@@ -170,13 +175,18 @@ class MainActivity : ComponentActivity() {
         }
     }
     private val apkPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null && !busy && importReview == null) review(uri)
+        if (uri != null && !busy && importReview == null) review(listOf(uri))
     }
     private fun pickFile() {
         try { check(role() == SpaceRole.OWNED_WORK); apkPicker.launch(APK) }
         catch (_: RuntimeException) { say("Android’s file picker is not available here.") }
     }
     private fun cancelImport() {
+        if (sessionId != -1) sessions.abandon(sessionId)
+        sessionId = -1
+        question = null
+        handedOff = null
+        busy = false
         importReview?.let { importer.discard(it) }
         importReview = null
         face = null
@@ -205,46 +215,64 @@ class MainActivity : ComponentActivity() {
     private fun handOff(expected: String) {
         val review = importReview ?: return
         busy = true
+        if (sessionId != -1) return ask()
         lifecycleScope.launch {
             try {
-                val request = withContext(Dispatchers.IO) { importer.installerIntent(review, expected) }
+                val id = withContext(Dispatchers.IO) { sessions.create(review, expected, receiving) }
+                if (importReview != review) { sessions.abandon(id); return@launch }
                 handedOff = review
-                installerResult.launch(request)
+                sessionId = id
+                withContext(Dispatchers.IO) { sessions.commit(id) }
             } catch (_: Exception) {
+                if (sessionId != -1) sessions.abandon(sessionId)
                 handedOff = null
+                sessionId = -1
                 busy = false
-                say("Android’s installer is not available, or the file changed. Nothing was installed.")
+                say("Android could not take the app, or a file changed. Nothing was installed.")
             }
         }
     }
-    private val installerResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val review = handedOff
+    private fun onInstallEvent(event: InstallEvent) {
+        if (event.session != sessionId || sessionId == -1) return
+        if (event.status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            question = sessions.trusted(event.question)
+            ask()
+        } else settle(event.status == PackageInstaller.STATUS_SUCCESS, InstallProblem.from(event.status, event.message))
+    }
+    private fun ask() {
+        try { startActivity(checkNotNull(question)) }
+        catch (_: RuntimeException) { sessions.abandon(sessionId); settle(false, InstallProblem.OTHER) }
+    }
+    /** The end of one install. What Android lists decides, not only what it reported. */
+    private fun settle(reported: Boolean, problem: InstallProblem) {
+        val review = handedOff ?: return
         handedOff = null
-        busy = true
+        sessionId = -1
+        question = null
         lifecycleScope.launch {
             val name = face?.label ?: "The app"
             val outcome = withContext(Dispatchers.IO) {
-                if (review == null) InstallOutcome.NOT_CONFIRMED
-                else try { importer.verifyInstalled(review, result.resultCode == Activity.RESULT_OK) }
+                try { importer.verifyInstalled(review, reported) }
                 catch (_: Exception) { InstallOutcome.NOT_VISIBLE }
                 finally { runCatching { importer.discard(review) } }
             }
             importReview = null
             face = null
             say(when (outcome) {
-                InstallOutcome.MATCH -> "$name is in Work now. Android installed the file you reviewed."
-                InstallOutcome.MISMATCH -> "Android installed something that differs from the file you reviewed. Check $name before using it."
-                InstallOutcome.NOT_VISIBLE -> "Android said it installed $name, but Spaces could not confirm it."
-                InstallOutcome.NOT_CONFIRMED -> "$name was not installed."
+                InstallOutcome.MATCH -> "$name is in Work now. Android installed what you reviewed."
+                InstallOutcome.MISMATCH -> "Android installed something that differs from what you reviewed. Check $name before using it."
+                InstallOutcome.NOT_VISIBLE -> "$name was not installed, or Spaces could not confirm it."
+                InstallOutcome.NOT_CONFIRMED -> "$name was not installed. ${problem.text}".trim()
             })
             endInstallWindow()
             busy = false
             if (receiving) {
+                val answer = Intent().putExtra(PROBLEM, problem.ordinal)
                 setResult(when (outcome) {
                     InstallOutcome.MATCH -> Activity.RESULT_OK
-                    InstallOutcome.NOT_CONFIRMED -> Activity.RESULT_CANCELED
-                    else -> RESULT_UNSURE
-                })
+                    InstallOutcome.MISMATCH -> RESULT_UNSURE
+                    else -> Activity.RESULT_CANCELED
+                }, answer)
                 finish()
             } else refresh()
         }
@@ -280,7 +308,7 @@ class MainActivity : ComponentActivity() {
             intArrayOf(UiModeManager.MODE_NIGHT_AUTO, UiModeManager.MODE_NIGHT_NO, UiModeManager.MODE_NIGHT_YES)[value])
     }
     override fun onSaveInstanceState(outState: Bundle) {
-        handedOff?.let { outState.putBundle("spaces.pending.install", importer.saveReview(it)) }
+        handedOff?.let { outState.putBundle("spaces.pending.install", importer.saveReview(it)); outState.putInt("spaces.session", sessionId) }
         outState.putString("route", route.name)
         outState.putBoolean("setup-later", setupLater)
         super.onSaveInstanceState(outState)
@@ -289,6 +317,14 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         refresh()
         lifecycleScope.launch { refreshAccess() }
+        // The report can be missed when Android ends this screen. The session itself still tells.
+        val waiting = sessionId
+        if (waiting != -1) lifecycleScope.launch {
+            delay(1_500)
+            if (sessionId == waiting && !withContext(Dispatchers.IO) { sessions.isOpen(waiting) }) settle(true, InstallProblem.CANCELED)
+            delay(8_000)
+            if (sessionId == waiting && question != null) busy = false
+        }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         val work = role() != SpaceRole.PERSONAL
@@ -308,7 +344,11 @@ class MainActivity : ComponentActivity() {
         // Restore only previously handed-off metadata, not permission or an install request.
         // A pending review must be selected and reviewed again after recreation.
         handedOff = savedInstanceState?.getBundle("spaces.pending.install")?.let { runCatching { importer.restoreReview(it) }.getOrNull() }
+        sessionId = if (handedOff != null) savedInstanceState?.getInt("spaces.session", -1) ?: -1 else -1
+        importReview = handedOff
         busy = handedOff != null
+        handedOff?.let { waiting -> lifecycleScope.launch { face = withContext(Dispatchers.IO) { runCatching { importer.face(waiting) }.getOrNull() } } }
+        lifecycleScope.launch { InstallEvents.flow.collect(::onInstallEvent) }
         lifecycleScope.launch(Dispatchers.IO) {
             runCatching { importer.expire() }
             runCatching { exporter.expire() }
@@ -317,8 +357,8 @@ class MainActivity : ComponentActivity() {
         val incoming = intent.takeIf { it.action == ProfileEngine.ACTION_COPY }
         receiving = incoming != null
         if (receiving && handedOff == null) {
-            val uri = incoming?.data
-            if (uri != null && Guard.canReceiveCopy(role(), uri.scheme, uri.encodedAuthority, packageName)) review(uri)
+            val uris = incoming?.clipData?.let { c -> (0 until c.itemCount).mapNotNull { c.getItemAt(it).uri } }.orEmpty()
+            if (uris.isNotEmpty() && uris.all { Guard.canReceiveCopy(role(), it.scheme, it.encodedAuthority, packageName) }) review(uris)
             else { setResult(Activity.RESULT_CANCELED); finish() }
         }
         setContent {
@@ -341,7 +381,7 @@ class MainActivity : ComponentActivity() {
                 val bar: @Composable () -> Unit = { notice?.let { n -> NoticeBar(n.text, n.action, { notice = null; n.run() }) { notice = null } } }
                 var sheetFor by remember { mutableStateOf<Any?>(null) }
                 val leave = { route = if (route == Route.HELP || route == Route.ABOUT) Route.SETTINGS else Route.HOME }
-                BackHandler(copying && !busy) { cancelImport() }
+                BackHandler(copying) { cancelImport() }
                 BackHandler(!copying && route != Route.HOME) { leave() }
                 val version = remember { packageManager.getPackageInfo(packageName, 0).let { "${it.versionName} · build ${it.longVersionCode}" } }
                 when {
@@ -368,12 +408,12 @@ class MainActivity : ComponentActivity() {
                         SheetAction(Glyphs.remove, "Remove from Work", "Erases its data in Work. Android asks first.", MaterialTheme.colorScheme.error) { remove(target) })) { sheetFor = null }
                     is PersonalApp -> ActionSheet(target.label, when (target.copy) {
                         CopyState.IN_WORK -> "Also in Work, with a separate account and data"
-                        CopyState.SPLIT -> "It comes in parts, so Spaces can’t copy it yet"
+                        CopyState.UNAVAILABLE -> "Too large or not readable, so it can’t be copied"
                         else -> "Only in Personal"
                     }, { AppTile(target.pkg, 86.dp) }, listOfNotNull(
                         SheetAction(Glyphs.open, "Open", null, green) { openApp(target.pkg, target.label) },
                         SheetAction(Glyphs.info, "App info", null, plain) { appInfo(target.pkg) },
-                        if (target.copy == CopyState.SPLIT || target.copy == CopyState.UNAVAILABLE) null
+                        if (!target.singleFile || target.copy == CopyState.UNAVAILABLE) null
                         else SheetAction(Glyphs.save, "Save the app file", "The app only, not your data", plain) { saveFile(target) })) { sheetFor = null }
                     Unit -> ActionSheet("Add an app", "It gets its own account and data in Work", null, listOf(
                         SheetAction(Glyphs.copy, "Copy from Personal", "Pick one of the apps you already have", green, ::openOther),
@@ -387,6 +427,7 @@ class MainActivity : ComponentActivity() {
         const val APK = "application/vnd.android.package-archive"
         const val SOURCE = "https://github.com/GoreeCloud/spaces"
         const val RESULT_UNSURE = Activity.RESULT_FIRST_USER
+        const val PROBLEM = "spaces.problem"
         val WORK_WINDOW = WindowColor.rgb(0x26, 0x31, 0x3F)
     }
 }

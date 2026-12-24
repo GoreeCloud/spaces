@@ -11,6 +11,7 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 
+import split_fixture
 from profile_smoke import ACTIVITY, ADMIN, FIXTURE, PKG, SERIAL, adb, click_label, click_text, dump_nodes, save_screen, wait_text
 
 FIXTURE_APK = "qa-fixture/build/outputs/apk/base/debug/qa-fixture-base-debug.apk"
@@ -118,7 +119,7 @@ def allow(user):
 
 def read_details():
     """The file's identity stays available, and a wrong checksum stops the install."""
-    tap(scroll_to("Show file details"))
+    tap(scroll_to("Show details"))
     scroll_to(FIXTURE)
     save_screen("install-details")
     tap(scroll_to("Expected SHA-256 (optional)"))
@@ -195,7 +196,7 @@ def run():
     allow(user)
     in_installer()
     click_text("Install")
-    wait_text("Android installed the file you reviewed")
+    wait_text("Android installed what you reviewed")
     until(lambda: blocked(user), "block restored after installing")
     assert installed(user), "Android does not list the installed app"
     assert not installed("0"), "The app also appeared on the personal side"
@@ -203,6 +204,8 @@ def run():
 
     remove(user)
     copy(user)
+    copy_parts(user)
+    start_work(user)
 
     # Lose power right after allowing. Android may not have saved everything, so either state is
     # possible. Spaces must report the one Android enforces, and must be able to block again.
@@ -268,6 +271,39 @@ def copy(user):
     until(lambda: not leftovers(), "Personal deleted its temporary copy")
     save_screen("personal-copied")
     start_work(user)
+
+def copy_parts(user):
+    """An app in several files arrives complete, and the original keeps every file."""
+    folder = split_fixture.build(os.path.join(os.environ["RUNNER_TEMP"], "spaces-parts"))
+    adb("install-multiple", "--user", "0", folder + "/base.apk", folder + "/part.apk")
+    before = parts_of("0")
+    assert len(before) == 2, "The fixture is not in two files: " + repr(before)
+    adb("shell", "am", "force-stop", "--user", "0", PKG)
+    adb("shell", "am", "start", "-W", "--user", "0", "-n", ACTIVITY)
+    click_label("Copy Parts Fixture to Work")
+    wait_text("2 app files checked")
+    save_screen("copy-parts")
+    allow(user)
+    in_installer()
+    # Android's question can vanish. Spaces must be able to bring it back, with nothing installed meanwhile.
+    adb("shell", "am", "force-stop", "--user", user, "com.android.packageinstaller")
+    until(lambda: any(n.get("enabled") == "true" and any(label(c) == "Continue in Android" for c in n.iter("node")) and n.get("clickable") == "true" for n in nodes_now()),
+          "Spaces offers to ask Android again")
+    assert not parts_of(user), "Installed without an answer"
+    click_text("Continue in Android")
+    in_installer()
+    click_text("Install")
+    wait_text("Parts Fixture is in Work now.")
+    until(lambda: blocked(user), "block restored after copying an app in parts")
+    assert len(parts_of(user)) == 2, "A part is missing in Work: " + repr(parts_of(user))
+    assert len(parts_of("0")) == 2, "The original lost a part: " + repr(parts_of("0"))
+    until(lambda: not leftovers(), "Personal deleted its temporary copies")
+    print("Installer on record:", [l.strip() for l in adb("shell", "dumpsys", "package", split_fixture.PACKAGE).splitlines() if "nstallerPackageName" in l or "installInitiatingPackageName" in l], flush=True)
+    print("Verified: an app in two files is complete on both sides.", flush=True)
+
+def parts_of(user):
+    result = subprocess.run(["adb", "-s", SERIAL, "shell", "pm", "path", "--user", user, split_fixture.PACKAGE], text=True, capture_output=True, timeout=45, check=False)
+    return [l for l in result.stdout.splitlines() if l.startswith("package:")]
 
 def leftovers():
     return subprocess.run(["adb", "-s", SERIAL, "shell", "run-as", PKG, "ls", "cache/outgoing-apks"], text=True, capture_output=True, timeout=45, check=False).stdout.split()

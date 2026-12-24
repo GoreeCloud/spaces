@@ -12,10 +12,13 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.UserManager
 
-internal enum class CopyState { IN_WORK, READY, SPLIT, UNAVAILABLE }
-internal data class PersonalApp(val pkg: String, val label: String, val copy: CopyState)
+internal enum class CopyState { IN_WORK, READY, UNAVAILABLE }
+internal data class PersonalApp(val pkg: String, val label: String, val copy: CopyState, val singleFile: Boolean)
 internal data class AppEntry(val pkg: String, val label: String, val suspended: Boolean)
 internal data class ProfileState(val role: SpaceRole, val provision: Boolean, val canOpenOther: Boolean, val apps: List<AppEntry>, val personal: List<PersonalApp>)
+/** The app's main file first, then its other parts. */
+internal fun ApplicationInfo.apkFiles(): List<java.io.File> = (listOf(sourceDir) + splitSourceDirs.orEmpty()).map { java.io.File(it) }
+
 internal class ProfileEngine(private val context: Context) {
     private val pm = context.packageManager
     private val dpm = context.policy()
@@ -33,7 +36,7 @@ internal class ProfileEngine(private val context: Context) {
         return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
             .map { it.activityInfo.applicationInfo }.distinctBy { it.packageName }
             .filter { it.packageName != context.packageName && it.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0 }
-            .map { PersonalApp(it.packageName, it.loadLabel(pm).toString(), Guard.copyState(it.packageName in inWork, !it.splitSourceDirs.isNullOrEmpty(), java.io.File(it.sourceDir).let { f -> f.canRead() && f.length() in 1..BoundedApkCopy.MAX_BYTES })) }
+            .map { PersonalApp(it.packageName, it.loadLabel(pm).toString(), Guard.copyState(it.packageName in inWork, it.apkFiles().let { f -> f.all { one -> one.canRead() } && Guard.canTransfer(f.map { one -> one.length() }) }), it.splitSourceDirs.isNullOrEmpty()) }
             .sortedBy { it.label.lowercase() }
     }
     fun snapshot(): ProfileState {
@@ -70,10 +73,10 @@ internal class ProfileEngine(private val context: Context) {
         dpm.addCrossProfileIntentFilter(context.admin(), filter, DevicePolicyManager.FLAG_MANAGED_CAN_ACCESS_PARENT)
     }
     /** Android's own forwarder is named explicitly, so no other app can offer to take the file. */
-    fun copyIntent(file: Uri): Intent {
-        check(context.role() == SpaceRole.PERSONAL && file.scheme == "content")
-        val request = Intent(ACTION_COPY).addCategory(Intent.CATEGORY_DEFAULT).setDataAndType(file, APK)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri("", file) }
+    fun copyIntent(files: List<Uri>): Intent {
+        check(context.role() == SpaceRole.PERSONAL && files.size in 1..Guard.MAX_PARTS && files.all { it.scheme == "content" })
+        val request = Intent(ACTION_COPY).addCategory(Intent.CATEGORY_DEFAULT).setDataAndType(files.first(), APK)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri("", files.first()).apply { files.drop(1).forEach { addItem(ClipData.Item(it)) } } }
         val forwarder = pm.queryIntentActivities(request, PackageManager.MATCH_DEFAULT_ONLY).map { it.activityInfo }.single { it.packageName == "android" }
         return request.setClassName(forwarder.packageName, forwarder.name)
     }

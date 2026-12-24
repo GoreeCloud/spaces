@@ -10,7 +10,7 @@
     <!-- Only Spaces itself, in the other profile, may hand over an app file. -->
     <permission android:name="com.goreecloud.spaces.permission.COPY_TO_WORK" android:protectionLevel="signature"/>
     <uses-permission android:name="com.goreecloud.spaces.permission.COPY_TO_WORK"/>
-    <queries><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent><intent><action android:name="android.intent.action.VIEW"/><data android:mimeType="application/vnd.android.package-archive"/></intent></queries>
+    <queries><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent></queries>
     <application android:label="Spaces" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules" android:theme="@style/Theme.Spaces" android:usesCleartextTraffic="false" android:icon="@mipmap/ic_launcher">
         <provider android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.reviewed" android:exported="false" android:grantUriPermissions="true">
@@ -22,6 +22,7 @@
         <activity-alias android:name=".ReceiveCopy" android:targetActivity=".MainActivity" android:exported="true" android:permission="com.goreecloud.spaces.permission.COPY_TO_WORK">
             <intent-filter><action android:name="com.goreecloud.spaces.action.COPY_TO_WORK"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="application/vnd.android.package-archive"/></intent-filter>
         </activity-alias>
+        <receiver android:name=".InstallStatusReceiver" android:exported="false"/>
         <service android:name=".InstallWindowJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
         <receiver android:name=".SpacesAdmin" android:permission="android.permission.BIND_DEVICE_ADMIN" android:exported="true">
             <meta-data android:name="android.app.device_admin" android:resource="@xml/device_admin"/>
