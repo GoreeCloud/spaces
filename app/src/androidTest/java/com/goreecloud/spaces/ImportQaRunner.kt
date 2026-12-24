@@ -164,6 +164,8 @@ class ImportQaRunner : Instrumentation() {
             val open = sessions.create(fresh, fresh.receipt.sha256, false)
             check(sessions.isOpen(open)) { "Session not created" }
             sessions.abandon(open)
+            // Android drops an abandoned session a moment later, not at once.
+            for (i in 1..50) if (sessions.isOpen(open)) Thread.sleep(200)
             check(!sessions.isOpen(open)) { "Session survived being abandoned" }
             check(window.close() && !window.isOpen()) { "Install window did not close" }
             check(importer.access() == InstallAccess.OWN_PROTECTION) { "Protection not restored" }

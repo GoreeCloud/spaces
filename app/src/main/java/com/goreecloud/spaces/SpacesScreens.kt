@@ -25,6 +25,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -44,6 +45,9 @@ private val Page = Modifier.fillMaxSize()
 /** Pictures give way to words when text is large. */
 @Composable private fun roomForArt() = LocalDensity.current.fontScale <= 1.3f
 
+/** On a wide screen the list has room beside it, so pictures are shown whole instead of running off the edge. */
+@Composable private fun wide() = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } > 640.dp
+
 @Composable
 private fun GlyphButton(glyph: ImageVector, label: String, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, onClick: () -> Unit) =
     IconButton(onClick, Modifier.size(48.dp)) { Icon(glyph, label, tint = tint) }
@@ -54,8 +58,8 @@ private fun SpaceHeader(title: String, subtitle: String, work: Boolean) = Box(
     Modifier.fillMaxWidth().clipToBounds().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
 ) {
     if (roomForArt()) {
-        if (work) BriefcaseArt(Modifier.align(Alignment.TopEnd).offset(x = 34.dp).size(204.dp, 176.dp), MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.background)
-        else PersonArt(Modifier.align(Alignment.TopEnd).offset(x = 30.dp, y = 8.dp).size(180.dp, 162.dp), SpacesColors.softSlate)
+        if (work) BriefcaseArt(Modifier.align(Alignment.TopEnd).offset(x = if (wide()) 0.dp else 34.dp).size(204.dp, 176.dp), MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.background)
+        else PersonArt(Modifier.align(Alignment.TopEnd).offset(x = if (wide()) 0.dp else 30.dp, y = 8.dp).size(180.dp, 162.dp), SpacesColors.softSlate)
     }
     Column(Modifier.padding(start = Edge, end = Edge, top = 44.dp, bottom = 16.dp).heightIn(min = 116.dp)) {
         Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.displayMedium)
