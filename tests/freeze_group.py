@@ -48,15 +48,25 @@ def run_app(user, pkg):
 def alarms():
     return [l for l in adb("shell", "dumpsys", "alarm").splitlines() if "FreezeTimer" in l]
 
-def open_freezing(user):
+def start_home(user):
+    """Opens Spaces on its list. Android does not stop the app that owns Work, so it may still be on another page."""
     start(user, ACTIVITY)
+    for _ in range(6):
+        if shows("Settings") and shows("Personal"):
+            return
+        adb("shell", "input", "keyevent", "BACK")
+        time.sleep(2)
+    raise AssertionError("Spaces did not return to its list")
+
+def open_freezing(user):
+    start_home(user)
     wait_text("3 apps")
     click_label("Settings")
     click_label("Freezing")
     wait_text("When the screen turns off")
 
 def thaw_all(user):
-    start(user, ACTIVITY)
+    start_home(user)
     wait_text("3 apps")
     hold("Chat")
     wait_text("1 selected")
@@ -78,7 +88,7 @@ def prepare():
     return user
 
 def several(user):
-    start(user, ACTIVITY)
+    start_home(user)
     wait_text("3 apps")
     allow_captures()
     wait_text("3 apps")
@@ -220,7 +230,7 @@ def buttons(user):
     open_freezing(user)
     click_text("Add a freeze button")
     pin(user)
-    start(user, ACTIVITY)
+    start_home(user)
     wait_text("3 apps")
     click_text("Chat")
     wait_text("More for this app")

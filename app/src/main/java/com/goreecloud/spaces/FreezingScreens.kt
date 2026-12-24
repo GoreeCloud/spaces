@@ -40,9 +40,12 @@ internal fun TallPage(title: String, back: () -> Unit, artHeight: Dp, art: @Comp
             Spacer(Modifier.height(if (bottom != null) 120.dp else 40.dp))
         }
     }
-    Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).navigationBarsPadding().padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        notice()
-        bottom?.invoke()
+    // A solid strip, so words never show behind the button.
+    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.widthIn(max = 640.dp).padding(bottom = 12.dp).then(if (bottom == null) Modifier.navigationBarsPadding() else Modifier)) { notice() }
+        if (bottom != null) Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).navigationBarsPadding().padding(top = 8.dp, bottom = 16.dp), Alignment.Center) {
+            Box(Modifier.widthIn(max = 640.dp)) { bottom() }
+        }
     }
 }
 
