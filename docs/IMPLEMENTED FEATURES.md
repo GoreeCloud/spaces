@@ -14,6 +14,7 @@ Everything here exists in the source. The "Tested" column says how far each one 
 | See which personal apps are also in Work | Emulator, with five made-up apps, filters and search | Phones with many apps |
 | Remove an app from Work | Emulator, through Android's own question | Apps with their own admin rights |
 | Open an app or its Android settings | Not tested | Everything |
+| Choose how screenshots work | Emulator: blocked at first, allowed until leaving, always allowed, blocked again at once, and remembered after closing. Work keeps its own choice | Screen recording and sharing, and the picture in recent apps |
 | Light, dark and large text | Emulator pictures of the main screens, and unit tests for contrast | TalkBack, tablets, landscape |
 | Save an app's file | Unit tests for size limits and readback | Android's file picker and real storage providers |
 | Review an APK before installing | Emulator: chosen in Android's file picker, details, wrong SHA-256, changed file, invalid file | Cloud storage providers |
@@ -32,4 +33,4 @@ Android 11 (API 30) and later, by configuration. Only API 36 has been run.
 - On the emulator, Android did not tell Spaces that setup had succeeded. Spaces reads the actual profile state instead.
 - On the emulator, the test tool could not read the work copy's screen after a real setup, although the app was open and in focus. TalkBack needs checking there.
 - The app has not had a full accessibility review.
-- None of the GoreeCloud platform systems is integrated. See [integrations](INTEGRATIONS.md).
+- GoreeCloud UI is integrated in part, and the other platform systems are not. See [integrations](INTEGRATIONS.md).

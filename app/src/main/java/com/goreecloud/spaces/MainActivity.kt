@@ -386,7 +386,7 @@ class MainActivity : ComponentActivity() {
                 val version = remember { packageManager.getPackageInfo(packageName, 0).let { "${it.versionName} · build ${it.longVersionCode}" } }
                 when {
                     copying -> CopyScreen(importReview, face, receiving, installAccess, busy, personal, bar, ::cancelImport, ::allowAndContinue, ::openInstallPermission, ::handOff)
-                    route == Route.SETTINGS -> SettingsScreen(if (!work && Build.VERSION.SDK_INT >= 31) appearance else null, ::chooseAppearance, version.substringBefore(" ·"),
+                    route == Route.SETTINGS -> SettingsScreen((application as SpacesApp).screenshots, if (!work && Build.VERSION.SDK_INT >= 31) appearance else null, ::chooseAppearance, version.substringBefore(" ·"),
                         { route = Route.HELP }, { web("/issues") }, { route = Route.ABOUT }, leave)
                     route == Route.HELP -> HelpScreen(leave)
                     route == Route.ABOUT -> AboutScreen(version, { web("") }, leave)

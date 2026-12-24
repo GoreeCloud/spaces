@@ -12,6 +12,7 @@ This is a development preview, not a release. Do not install it on a phone that 
 - **Shows one space at a time.** Personal and Work each have their own screen, and a switch at the bottom moves between them.
 - **Copies an app to Work** in one guided flow. Only the app is copied, never its accounts or data, and Android asks you to confirm.
 - **Freezes, thaws and removes apps** in Work. Freezing keeps the app's data; removing erases it.
+- **Blocks screenshots until you allow them,** separately in Personal and Work.
 - **Saves an app's file** from the personal side to a place you choose. It covers single-APK apps up to 512 MiB, reads the copy back, and shows its SHA-256.
 - **Reviews an APK** on the work side before installing it. You see the package, version, SHA-256 and reported signer fingerprints, and can compare an expected SHA-256.
 - **Hands a reviewed app to Android to install.** Android checks that its files belong together and still asks you to confirm. Afterward, Spaces compares the installed version and signer with the review.

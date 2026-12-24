@@ -12,7 +12,7 @@ import time
 import xml.etree.ElementTree as ET
 
 import split_fixture
-from profile_smoke import ACTIVITY, ADMIN, FIXTURE, PKG, SERIAL, adb, click_label, click_text, dump_nodes, save_screen, wait_text
+from profile_smoke import ACTIVITY, ADMIN, FIXTURE, PKG, SERIAL, adb, allow_captures, click_label, click_text, dump_nodes, save_screen, wait_text
 
 FIXTURE_APK = "qa-fixture/build/outputs/apk/base/debug/qa-fixture-base-debug.apk"
 FILE_NAME = "spaces-qa.apk"
@@ -174,6 +174,8 @@ def run():
     user = prepare()
     assert not installed(user) and not installed("0")
     start_work(user)
+    allow_captures()
+    wait_text("No apps yet")
 
     pick_apk()
     read_details()
@@ -253,6 +255,7 @@ def copy(user):
     adb("install", "--user", "0", FIXTURE_APK)
     adb("shell", "am", "force-stop", "--user", "0", PKG)
     adb("shell", "am", "start", "-W", "--user", "0", "-n", ACTIVITY)
+    allow_captures()
     for finish in ("Cancel", "Install"):
         click_label("Copy Spaces QA Fixture to Work")
         for _ in range(3):
