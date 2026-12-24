@@ -285,6 +285,13 @@ def copy_parts(user):
     save_screen("copy-parts")
     allow(user)
     in_installer()
+    # Android's question can vanish. Spaces must be able to bring it back, with nothing installed meanwhile.
+    adb("shell", "am", "force-stop", "--user", user, "com.android.packageinstaller")
+    until(lambda: any(n.get("enabled") == "true" and any(label(c) == "Continue in Android" for c in n.iter("node")) and n.get("clickable") == "true" for n in nodes_now()),
+          "Spaces offers to ask Android again")
+    assert not parts_of(user), "Installed without an answer"
+    click_text("Continue in Android")
+    in_installer()
     click_text("Install")
     wait_text("Parts Fixture is in Work now.")
     until(lambda: blocked(user), "block restored after copying an app in parts")

@@ -21,7 +21,7 @@ MANIFEST = f"""<manifest xmlns:android="http://schemas.android.com/apk/res/andro
         </activity>
     </application>
 </manifest>"""
-ICON = """<shape xmlns:android="http://schemas.android.com/apk/res/android"><solid android:color="#B23A78"/></shape>"""
+ICON = """<shape xmlns:android="http://schemas.android.com/apk/res/android"><size android:width="108dp" android:height="108dp"/><solid android:color="#B23A78"/></shape>"""
 
 def newest(tool):
     found = sorted(glob.glob(os.path.join(os.environ["ANDROID_HOME"], "build-tools", "36.*", tool)))

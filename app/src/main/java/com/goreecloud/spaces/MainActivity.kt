@@ -58,6 +58,8 @@ class MainActivity : ComponentActivity() {
     private var windowOpen by mutableStateOf(false)
     private var handedOff: ImportReview? = null
     private var sessionId = -1
+    /** Android's unanswered question, so it can be asked again if its window disappears. */
+    private var question: Intent? = null
     private val sessions by lazy { InstallSession(this) }
     /** True when Personal opened this screen to copy one app. It closes when that is over. */
     private var receiving by mutableStateOf(false)
@@ -182,6 +184,7 @@ class MainActivity : ComponentActivity() {
     private fun cancelImport() {
         if (sessionId != -1) sessions.abandon(sessionId)
         sessionId = -1
+        question = null
         handedOff = null
         busy = false
         importReview?.let { importer.discard(it) }
@@ -212,6 +215,7 @@ class MainActivity : ComponentActivity() {
     private fun handOff(expected: String) {
         val review = importReview ?: return
         busy = true
+        if (sessionId != -1) return ask()
         lifecycleScope.launch {
             try {
                 val id = withContext(Dispatchers.IO) { sessions.create(review, expected, receiving) }
@@ -231,16 +235,20 @@ class MainActivity : ComponentActivity() {
     private fun onInstallEvent(event: InstallEvent) {
         if (event.session != sessionId || sessionId == -1) return
         if (event.status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-            val question = sessions.trusted(event.question)
-            try { startActivity(checkNotNull(question)) }
-            catch (_: RuntimeException) { sessions.abandon(sessionId); settle(false, InstallProblem.OTHER) }
+            question = sessions.trusted(event.question)
+            ask()
         } else settle(event.status == PackageInstaller.STATUS_SUCCESS, InstallProblem.from(event.status, event.message))
+    }
+    private fun ask() {
+        try { startActivity(checkNotNull(question)) }
+        catch (_: RuntimeException) { sessions.abandon(sessionId); settle(false, InstallProblem.OTHER) }
     }
     /** The end of one install. What Android lists decides, not only what it reported. */
     private fun settle(reported: Boolean, problem: InstallProblem) {
         val review = handedOff ?: return
         handedOff = null
         sessionId = -1
+        question = null
         lifecycleScope.launch {
             val name = face?.label ?: "The app"
             val outcome = withContext(Dispatchers.IO) {
@@ -314,6 +322,8 @@ class MainActivity : ComponentActivity() {
         if (waiting != -1) lifecycleScope.launch {
             delay(1_500)
             if (sessionId == waiting && !withContext(Dispatchers.IO) { sessions.isOpen(waiting) }) settle(true, InstallProblem.CANCELED)
+            delay(8_000)
+            if (sessionId == waiting && question != null) busy = false
         }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
