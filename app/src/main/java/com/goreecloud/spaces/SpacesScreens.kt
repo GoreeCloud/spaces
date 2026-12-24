@@ -2,6 +2,7 @@ package com.goreecloud.spaces
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,17 +40,17 @@ import androidx.compose.ui.unit.dp
 import com.goreecloud.ui.material3.GoreeScreenshotMode
 import com.goreecloud.ui.material3.GoreeScreenshots
 
-private val Edge = 24.dp
-private val Page = Modifier.fillMaxSize()
+internal val Edge = 24.dp
+internal val Page = Modifier.fillMaxSize()
 
 /** Pictures give way to words when text is large. */
-@Composable private fun roomForArt() = LocalDensity.current.fontScale <= 1.3f
+@Composable internal fun roomForArt() = LocalDensity.current.fontScale <= 1.3f
 
 /** On a wide screen the list has room beside it, so pictures are shown whole instead of running off the edge. */
-@Composable private fun wide() = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } > 640.dp
+@Composable internal fun wide() = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } > 640.dp
 
 @Composable
-private fun GlyphButton(glyph: ImageVector, label: String, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, onClick: () -> Unit) =
+internal fun GlyphButton(glyph: ImageVector, label: String, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, onClick: () -> Unit) =
     IconButton(onClick, Modifier.size(48.dp)) { Icon(glyph, label, tint = tint) }
 
 /** The large title and picture that tell the two spaces apart at a glance. */
@@ -93,8 +94,8 @@ private fun FilterRow(empty: Boolean, filters: List<String>, chosen: Int, choose
 }
 
 @Composable
-private fun AppRow(pkg: String, label: String, note: String?, noteColor: Color, frozen: Boolean, open: () -> Unit, end: @Composable () -> Unit) = Row(
-    Modifier.fillMaxWidth().clickable(onClickLabel = "Show actions for $label", onClick = open).padding(start = Edge, end = 16.dp).heightIn(min = 76.dp).padding(vertical = 10.dp),
+private fun AppRow(pkg: String, label: String, note: String?, noteColor: Color, frozen: Boolean, open: () -> Unit, hold: (() -> Unit)? = null, end: @Composable () -> Unit) = Row(
+    Modifier.fillMaxWidth().combinedClickable(onClickLabel = "Show actions for $label", onLongClickLabel = if (hold != null) "Select $label" else null, onLongClick = hold, onClick = open).padding(start = Edge, end = 16.dp).heightIn(min = 76.dp).padding(vertical = 10.dp),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)
 ) {
     AppTile(pkg, 52.dp, frozen)
@@ -115,7 +116,7 @@ private fun EmptyNote(title: String, text: String, art: @Composable () -> Unit, 
 
 /** A button that is only words, lined up with the text above it. */
 @Composable
-private fun WordButton(label: String, onClick: () -> Unit) =
+internal fun WordButton(label: String, onClick: () -> Unit) =
     TextButton(onClick, Modifier.offset(x = (-12).dp).heightIn(min = 48.dp)) { Text(label, style = MaterialTheme.typography.titleMedium) }
 
 @Composable
@@ -209,7 +210,7 @@ internal fun PersonalScreen(apps: List<PersonalApp>, hasWork: Boolean, busy: Boo
 
 @Composable
 internal fun WorkScreen(apps: List<AppEntry>, windowOpen: Boolean, busy: Boolean, notice: @Composable () -> Unit, closeWindow: () -> Unit,
-                        freeze: (AppEntry) -> Unit, show: (AppEntry) -> Unit, personal: () -> Unit, add: () -> Unit, file: () -> Unit, settings: () -> Unit) {
+                        freeze: (AppEntry) -> Unit, show: (AppEntry) -> Unit, pick: (AppEntry) -> Unit, personal: () -> Unit, add: () -> Unit, file: () -> Unit, settings: () -> Unit) {
     var filter by rememberSaveable { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf<String?>(null) }
     val frozen = apps.count { it.frozen }
@@ -235,7 +236,7 @@ internal fun WorkScreen(apps: List<AppEntry>, windowOpen: Boolean, busy: Boolean
                 }
             }
             items(shown, key = { it.pkg }) { app ->
-                AppRow(app.pkg, app.label, if (app.frozen) "Frozen" else "Active", if (app.frozen) iceInk else MaterialTheme.colorScheme.onSurfaceVariant, app.frozen, { show(app) }) {
+                AppRow(app.pkg, app.label, if (app.frozen) "Frozen" else "Active", if (app.frozen) iceInk else MaterialTheme.colorScheme.onSurfaceVariant, app.frozen, { show(app) }, { pick(app) }) {
                     IconButton({ freeze(app) }, Modifier.size(48.dp), enabled = !busy, colors = IconButtonDefaults.iconButtonColors(
                         if (app.frozen) iceInk else Color.Transparent, if (app.frozen) SpacesColors.onIce else MaterialTheme.colorScheme.onSurfaceVariant)) {
                         Icon(Glyphs.freeze, (if (app.frozen) "Thaw " else "Freeze ") + app.label)
@@ -295,7 +296,7 @@ internal fun BuiltInScreen(apps: List<BuiltInApp>, busy: Boolean, notice: @Compo
     }
 
 private const val PLAY_STORE = "com.android.vending"
-private fun count(n: Int) = if (n == 1) "1 app" else "$n apps"
+internal fun count(n: Int) = if (n == 1) "1 app" else "$n apps"
 
 @Composable
 private fun Fact(glyph: ImageVector, text: String) = Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -458,7 +459,7 @@ internal fun ActionSheet(title: String, text: String, picture: (@Composable () -
 }
 
 @Composable
-private fun BackRow(back: () -> Unit) = Box(Modifier.padding(start = 12.dp, top = 8.dp)) { GlyphButton(Glyphs.back, "Back", MaterialTheme.colorScheme.onSurface, back) }
+internal fun BackRow(back: () -> Unit) = Box(Modifier.padding(start = 12.dp, top = 8.dp)) { GlyphButton(Glyphs.back, "Back", MaterialTheme.colorScheme.onSurface, back) }
 
 /** A page with words and, beside its title, a picture of what it is for. */
 @Composable
@@ -490,8 +491,8 @@ private fun SettingLine(glyph: ImageVector, name: String, end: String = "", open
 /** One choice out of a few, shown as a row of pills that wraps when text is large. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Choice(title: String, text: String, options: List<String>, chosen: Int, choose: (Int) -> Unit, more: @Composable ColumnScope.() -> Unit = {}) =
-    Column(Modifier.padding(horizontal = Edge).padding(bottom = 30.dp)) {
+internal fun Choice(title: String, text: String, options: List<String>, chosen: Int, choose: (Int) -> Unit, end: Dp = 30.dp, more: @Composable ColumnScope.() -> Unit = {}) =
+    Column(Modifier.padding(horizontal = Edge).padding(bottom = end)) {
         Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
         Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         FlowRow(Modifier.padding(top = 14.dp).selectableGroup(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
@@ -529,11 +530,12 @@ private fun ScreenshotChoice(screenshots: GoreeScreenshots) {
 }
 
 @Composable
-internal fun SettingsScreen(screenshots: GoreeScreenshots, appearance: Int?, choose: (Int) -> Unit, version: String, help: () -> Unit, report: () -> Unit, about: () -> Unit, back: () -> Unit) = PlainPage("Settings", back,
+internal fun SettingsScreen(screenshots: GoreeScreenshots, appearance: Int?, choose: (Int) -> Unit, freezing: (() -> Unit)?, version: String, help: () -> Unit, report: () -> Unit, about: () -> Unit, back: () -> Unit) = PlainPage("Settings", back,
     { SlidersArt(it.offset(x = 78.dp), MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.background) }) {
     // Work always looks the same, and Android 11 has no per-app choice.
     if (appearance != null) Choice("Appearance", "Spaces only, not the rest of your phone.", listOf("Match phone", "Light", "Dark"), appearance, choose)
     ScreenshotChoice(screenshots)
+    if (freezing != null) SettingLine(Glyphs.freeze, "Freezing", open = freezing)
     SettingLine(Glyphs.help, "Help", open = help)
     SettingLine(Glyphs.open, "Report a problem", open = report)
     SettingLine(Glyphs.info, "About Spaces", version, about)
@@ -553,6 +555,7 @@ internal fun HelpScreen(back: () -> Unit) = PlainPage("Help", back, { BubbleArt(
     Answer("What does copying an app do?", "It installs the same app in Work. Nothing you did in it comes along, so you sign in again.")
     Answer("Why can’t some apps be copied?", "Apps over 512 MB are too large for now, and a few apps refuse to run as a copy. For apps that came with your phone, open Work, tap +, then Add a built-in app.")
     Answer("What does freezing do?", "The app stops running and stops notifying you, and its icon leaves your app drawer. Its data stays, and thawing brings it all back.")
+    Answer("Can apps freeze by themselves?", "Yes. In Work, open Settings, then Freezing. Choose a group of apps, and Spaces freezes them after the screen turns off. To choose several apps at once, hold one in the list.")
     Answer("How do I use a job or school account?", "Open Work, tap +, then Add an account. Some employers and schools insist on managing the work profile themselves. Their accounts may not work here.")
     Answer("How do I remove Work?", "In Android’s settings, look for the work profile and remove it. That erases every app and file in it.")
 }

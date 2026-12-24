@@ -68,6 +68,10 @@ internal object Glyphs {
     val lock = line("lock", "M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3")
     val phone = line("phone", "M7 3.5h10v17H7zM11 17.5h2")
     val account = line("account", "M12 11.5a3.3 3.3 0 1 0 0 -6.6 3.3 3.3 0 0 0 0 6.6zM5.5 19c0.6 -3 3.2 -4.8 6.5 -4.8M17 14v6M14 17h6")
+    val more = line("more", "M5 7h14M5 12h14M5 17h9")
+    val home = line("home", "M5 5h6v6H5zM13 5h6v6h-6zM5 13h6v6H5zM16 13.5v5M13.5 16h5")
+    val group = line("group", "M5 7h9M5 12h6M5 17h6M16.5 12v7M13 15.5h7")
+    val sun = line("sun", "M12 4v2M12 18v2M4 12h2M18 12h2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M17.7 6.3l-1.4 1.4M7.7 16.3l-1.4 1.4M12 15.5a3.5 3.5 0 1 0 0 -7 3.5 3.5 0 0 0 0 7z")
     val done = line("done", "M5 12.5l4.5 4.5L19 7.5")
     val close = line("close", "M6 6l12 12M18 6L6 18")
     val back = ImageVector.Builder("back", 24.dp, 24.dp, 24f, 24f, autoMirror = true).addPath(
@@ -170,11 +174,20 @@ internal fun LensArt(modifier: Modifier, strong: Color, glass: Color, accent: Co
     drawRoundRect(accent, Offset(59f, 59f), Size(66f, 66f), CornerRadius(21f), pen(5f, 11f, 10f))
 }
 
+private const val FLAKE = "M100 14v172M25.5 57l149 86M174.5 57l-149 86M74 26l26 26l26 -26M74 174l26 -26l26 26M23 90l35 -9.5l-9.5 -35M177 110l-35 9.5l9.5 35M23 110l35 9.5l-9.5 35M177 90l-35 -9.5l9.5 -35"
+
 /** Nothing frozen, or everything: a snowflake. */
 @Composable
-internal fun FlakeArt(modifier: Modifier) = Art(200f, 200f, 176.dp, modifier) {
-    drawPath(path("M100 14v172M25.5 57l149 86M174.5 57l-149 86M74 26l26 26l26 -26M74 174l26 -26l26 26M23 90l35 -9.5l-9.5 -35M177 110l-35 9.5l9.5 35M23 110l35 9.5l-9.5 35M177 90l-35 -9.5l9.5 -35"),
-        SpacesColors.ice, style = pen(15f))
+internal fun FlakeArt(modifier: Modifier) = Art(200f, 200f, 176.dp, modifier) { drawPath(path(FLAKE), SpacesColors.ice, style = pen(15f)) }
+
+/** Freezing by itself: a snowflake with a lock. */
+@Composable
+internal fun LockedFlakeArt(modifier: Modifier, page: Color) = Art(206f, 206f, 206.dp, modifier) {
+    drawPath(path(FLAKE), SpacesColors.ice, style = pen(15f))
+    drawCircle(page, 46f, Offset(158f, 154f))
+    drawCircle(SpacesColors.green, 37f, Offset(158f, 154f))
+    drawRoundRect(SpacesColors.slate, Offset(141f, 149f), Size(34f, 26f), CornerRadius(6f))
+    drawPath(path("M148 149v-7a10 10 0 0 1 20 0v7"), SpacesColors.slate, style = Stroke(6f))
 }
 
 /** The phone's own apps, one of them on its way out. */

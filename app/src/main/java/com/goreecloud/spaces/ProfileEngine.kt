@@ -13,6 +13,14 @@ import android.net.Uri
 import android.os.UserManager
 
 internal enum class CopyState { IN_WORK, READY, UNAVAILABLE }
+/** How a freeze of the whole group went. */
+internal class GroupFreeze(val frozen: Set<String>, val failed: Int) {
+    fun words() = when {
+        failed > 0 -> "Android did not freeze ${count(failed)}."
+        frozen.isEmpty() -> "Nothing to freeze right now."
+        else -> if (frozen.size == 1) "1 app is frozen." else "${frozen.size} apps are frozen."
+    }
+}
 internal data class PersonalApp(val pkg: String, val label: String, val copy: CopyState, val singleFile: Boolean)
 internal data class AppEntry(val pkg: String, val label: String, val frozen: Boolean, val builtIn: Boolean = false)
 /** An app that came with the phone. */
@@ -88,6 +96,31 @@ internal class ProfileEngine(private val context: Context) {
         dpm.setApplicationHidden(context.admin(), pkg, value)
         if (!value && suspended(pkg)) dpm.setPackagesSuspended(context.admin(), arrayOf(pkg), false)
         return dpm.isApplicationHidden(context.admin(), pkg) == value && (value || !suspended(pkg))
+    }
+    /** Freezes every app of the group that is not frozen yet, except [spare]. */
+    fun freezeGroup(spare: Set<String> = emptySet()): GroupFreeze {
+        check(context.role() == SpaceRole.OWNED_WORK)
+        val members = FreezePlan(context).group
+        val (done, failed) = eligible().map { it.packageName }.filter { it in members && it !in spare && !frozen(it) }
+            .partition { runCatching { freeze(it, true) }.getOrDefault(false) }
+        return GroupFreeze(done.toSet(), failed.size)
+    }
+    fun more(pkg: String): MoreState {
+        check(context.role() == SpaceRole.OWNED_WORK)
+        val widgets = context.getSystemService(android.appwidget.AppWidgetManager::class.java).getInstalledProvidersForPackage(pkg, android.os.Process.myUserHandle())
+        return MoreState(widgets.isNotEmpty(), pkg in dpm.getCrossProfileWidgetProviders(context.admin()), pkg in dpm.getCrossProfilePackages(context.admin()))
+    }
+    fun allowWidgets(pkg: String, value: Boolean): Boolean {
+        check(context.role() == SpaceRole.OWNED_WORK && eligible().any { it.packageName == pkg })
+        if (value) dpm.addCrossProfileWidgetProvider(context.admin(), pkg) else dpm.removeCrossProfileWidgetProvider(context.admin(), pkg)
+        return more(pkg).widgets == value
+    }
+    /** Only makes it possible. Android still asks the person before the two copies may talk. */
+    fun allowConnection(pkg: String, value: Boolean): Boolean {
+        check(context.role() == SpaceRole.OWNED_WORK && eligible().any { it.packageName == pkg })
+        val now = dpm.getCrossProfilePackages(context.admin())
+        dpm.setCrossProfilePackages(context.admin(), if (value) now + pkg else now - pkg)
+        return more(pkg).connected == value
     }
     /** Lets this phone's personal Spaces, and only Spaces, hand an app file to Work. Android carries it across. */
     fun allowCopies() {

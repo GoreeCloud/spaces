@@ -11,6 +11,11 @@ Everything here exists in the source. The "Tested" column says how far each one 
 | Freeze and thaw apps | Emulator, with one tap and with Undo. Android's own record shows that the app stops, that nothing can start it, and that its data is kept | Restarts, real phones |
 | Add a built-in app to Work | Emulator, with the clock, checked against Android's own record | Real app stores, real phones |
 | Add an account to Work | Emulator, with a made-up account. Android keeps it in Work only | Real accounts, real phones, accounts that an employer or school manages |
+| Freeze group, by button and when the screen turns off | Emulator: at once, after a real wait of 5 minutes, canceled by turning the screen on, and after a restart without opening Spaces | Real phones, whose battery savers may delay it. The 30-minute choice |
+| Leave apps in use alone | Emulator, with the open app. Unit tests for music and other busy apps | Real music, calls and navigation |
+| Home-screen buttons | Emulator, with Android's own launcher. Android refused another caller | Other launchers |
+| Several apps at once | Emulator: freeze, thaw, undo and group | Removing several |
+| Allow widgets and connected apps | Emulator: Android records a connected app | An app with widgets, and two copies that really connect |
 | Copy an app from Personal to Work | Emulator: canceled once and installed once, the original kept, the temporary files deleted, anyone else refused. An app in two files arrived complete | Real apps from an app store, and apps larger than a few megabytes |
 | Refuse an app whose files don't belong together | Emulator: a missing part, a repeated part, a part signed by someone else, and a part changed after the review | |
 | See which personal apps are also in Work | Emulator, with five made-up apps, filters and search | Phones with many apps |

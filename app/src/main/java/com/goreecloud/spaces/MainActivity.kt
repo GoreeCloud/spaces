@@ -31,7 +31,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Route { HOME, SETUP, SETTINGS, HELP, ABOUT, BUILT_IN }
+private enum class Route { HOME, SETUP, SETTINGS, HELP, ABOUT, BUILT_IN, FREEZING, GROUP, MORE }
 private class Notice(val text: String, val action: String? = null, val run: () -> Unit = {})
 
 /**
@@ -47,6 +47,14 @@ class MainActivity : ComponentActivity() {
 
     private var state by mutableStateOf<ProfileState?>(null)
     private var builtIn by mutableStateOf<List<BuiltInApp>>(emptyList())
+    private var freezing by mutableStateOf(FreezingState(emptySet(), FreezePlan.OFF, false))
+    private var chosen by mutableStateOf<Set<String>>(emptySet())
+    /** The app that the "more" page is about. */
+    private var subject by mutableStateOf<String?>(null)
+    private var more by mutableStateOf(MoreState(hasWidgets = false, widgets = false, connected = false))
+    private var askedForUse = false
+    private val removals = ArrayDeque<AppEntry>()
+    private val plan by lazy { FreezePlan(this) }
     private var notice by mutableStateOf<Notice?>(null)
     private var route by mutableStateOf(Route.HOME)
     private var setupLater by mutableStateOf(false)
@@ -72,6 +80,11 @@ class MainActivity : ComponentActivity() {
     private fun refresh() {
         lifecycleScope.launch {
             state = withContext(Dispatchers.IO) { try { engine.snapshot() } catch (_: RuntimeException) { null } }
+            if (state?.role == SpaceRole.OWNED_WORK) withContext(Dispatchers.IO) {
+                freezing = FreezingState(plan.group, plan.minutes, plan.sparing)
+                subject?.let { pkg -> runCatching { engine.more(pkg) }.getOrNull()?.let { more = it } }
+            }
+            state?.apps?.map { it.pkg }?.let { here -> chosen = chosen intersect here.toSet() }
             if (route == Route.BUILT_IN) builtIn = withContext(Dispatchers.IO) { runCatching { engine.builtIn() }.getOrDefault(emptyList()) }
             if (state == null) say("Android could not report the state of this space.")
         }
@@ -302,6 +315,71 @@ class MainActivity : ComponentActivity() {
             refresh()
         }
     }
+    /** Changes something off the main thread, then shows what Android says now. */
+    private fun update(done: String? = null, change: () -> Boolean) {
+        busy = true
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) { try { change() } catch (_: RuntimeException) { false } }
+            if (!ok) say("Android did not allow that change.") else if (done != null) say(done)
+            busy = false
+            refresh()
+        }
+    }
+    private fun member(pkgs: Collection<String>, value: Boolean) = update { plan.setMember(pkgs, value); true }
+    private fun changeSeveral(frozen: Boolean) {
+        val apps = state?.apps.orEmpty().filter { it.pkg in chosen && it.frozen != frozen }
+        chosen = emptySet()
+        if (apps.isEmpty()) return say(if (frozen) "Those are frozen already." else "Those are active already.")
+        changeAll(apps, frozen)
+    }
+    private fun changeAll(apps: List<AppEntry>, frozen: Boolean) {
+        busy = true
+        lifecycleScope.launch {
+            val (done, failed) = apps.map { it to change(it, frozen) }.partition { it.second }
+            if (failed.isNotEmpty()) say("Android did not change ${failed.joinToString { it.first.label }}.")
+            else say(count(done.size) + (if (done.size == 1) " is " else " are ") + if (frozen) "frozen." else "active again.", "Undo") { changeAll(apps, !frozen) }
+            busy = false
+            refresh()
+        }
+    }
+    private fun freezeGroupNow() {
+        busy = true
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { engine.freezeGroup() }.getOrNull() }
+            val changed = state?.apps.orEmpty().filter { it.pkg in result?.frozen.orEmpty() }
+            if (result == null) say("Android did not freeze the group.")
+            else say(result.words(), if (changed.isEmpty()) null else "Undo") { changeAll(changed, false) }
+            busy = false
+            refresh()
+        }
+    }
+    /** Android's own switch decides. Coming back from it shows the result. */
+    private fun spare(value: Boolean) {
+        if (value && !AppUse(this).allowed()) {
+            askedForUse = true
+            launchOr("Android’s settings could not be opened.") { Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS) }
+        } else update { plan.setSparing(value); true }
+    }
+    private fun toHome(request: (HomeShortcuts) -> Boolean) {
+        lifecycleScope.launch {
+            val asked = withContext(Dispatchers.IO) { runCatching { request(HomeShortcuts(this@MainActivity)) }.getOrDefault(false) }
+            if (!asked) say("Your home screen doesn’t accept buttons from apps.")
+        }
+    }
+    /** Android asks about each app, one after the other. */
+    private val removal = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { removeNext() }
+    private fun removeSeveral() {
+        val (own, others) = state?.apps.orEmpty().filter { it.pkg in chosen }.partition { it.builtIn }
+        chosen = emptySet()
+        if (own.isNotEmpty()) say("${own.joinToString { it.label }} came with your phone, so Android can’t remove it. You can freeze it instead.")
+        removals.clear()
+        removals.addAll(others)
+        removeNext()
+    }
+    private fun removeNext() {
+        val app = removals.removeFirstOrNull() ?: return refresh()
+        thawThen(app) { try { removal.launch(Intent(Intent.ACTION_DELETE, "package:${app.pkg}".toUri())) } catch (_: RuntimeException) { say("Android could not start removing ${app.label}.") } }
+    }
     private fun addBuiltIn(app: BuiltInApp) {
         busy = true
         lifecycleScope.launch {
@@ -334,10 +412,16 @@ class MainActivity : ComponentActivity() {
         handedOff?.let { outState.putBundle("spaces.pending.install", importer.saveReview(it)); outState.putInt("spaces.session", sessionId) }
         outState.putString("route", route.name)
         outState.putBoolean("setup-later", setupLater)
+        outState.putString("subject", subject)
+        outState.putStringArrayList("chosen", ArrayList(chosen))
         super.onSaveInstanceState(outState)
     }
     override fun onResume() {
         super.onResume()
+        if (askedForUse) {
+            askedForUse = false
+            if (AppUse(this).allowed()) plan.setSparing(true) else say("Nothing changed. Android has to allow it first.")
+        }
         refresh()
         lifecycleScope.launch { refreshAccess() }
         // The report can be missed when Android ends this screen. The session itself still tells.
@@ -364,6 +448,8 @@ class MainActivity : ComponentActivity() {
         appearance = prefs.getInt("appearance", 0).coerceIn(0, 2)
         route = savedInstanceState?.getString("route")?.let { runCatching { Route.valueOf(it) }.getOrNull() } ?: Route.HOME
         setupLater = savedInstanceState?.getBoolean("setup-later") ?: false
+        subject = savedInstanceState?.getString("subject")
+        chosen = savedInstanceState?.getStringArrayList("chosen").orEmpty().toSet()
         // Restore only previously handed-off metadata, not permission or an install request.
         // A pending review must be selected and reviewed again after recreation.
         handedOff = savedInstanceState?.getBundle("spaces.pending.install")?.let { runCatching { importer.restoreReview(it) }.getOrNull() }
@@ -376,6 +462,7 @@ class MainActivity : ComponentActivity() {
             runCatching { importer.expire() }
             runCatching { exporter.expire() }
             runCatching { engine.allowCopies() }
+            runCatching { plan.follow() }
         }
         val incoming = intent.takeIf { it.action == ProfileEngine.ACTION_COPY }
         receiving = incoming != null
@@ -403,21 +490,46 @@ class MainActivity : ComponentActivity() {
             SpacesTheme(scheme) {
                 val bar: @Composable () -> Unit = { notice?.let { n -> NoticeBar(n.text, n.action, { notice = null; n.run() }) { notice = null } } }
                 var sheetFor by remember { mutableStateOf<Any?>(null) }
-                val leave = { route = if (route == Route.HELP || route == Route.ABOUT) Route.SETTINGS else Route.HOME }
+                val leave = {
+                    route = when (route) {
+                        Route.HELP, Route.ABOUT, Route.FREEZING -> Route.SETTINGS
+                        Route.GROUP -> Route.FREEZING
+                        else -> Route.HOME
+                    }
+                    subject = null
+                }
+                val picking = chosen.isNotEmpty() && route == Route.HOME && current?.role == SpaceRole.OWNED_WORK
+                BackHandler(!copying && picking) { chosen = emptySet() }
                 BackHandler(copying) { cancelImport() }
                 BackHandler(!copying && route != Route.HOME) { leave() }
                 val version = remember { packageManager.getPackageInfo(packageName, 0).let { "Version ${it.versionName}, build ${it.longVersionCode}" } }
                 when {
                     copying -> CopyScreen(importReview, face, receiving, installAccess, busy, personal, bar, ::cancelImport, ::allowAndContinue, ::openInstallPermission, ::handOff)
-                    route == Route.SETTINGS -> SettingsScreen((application as SpacesApp).screenshots, if (!work && Build.VERSION.SDK_INT >= 31) appearance else null, ::chooseAppearance, version.substringAfter(" ").substringBefore(","),
+                    route == Route.SETTINGS -> SettingsScreen((application as SpacesApp).screenshots, if (!work && Build.VERSION.SDK_INT >= 31) appearance else null, ::chooseAppearance, if (current?.role == SpaceRole.OWNED_WORK) ({ route = Route.FREEZING; refresh() }) else null, version.substringAfter(" ").substringBefore(","),
                         { route = Route.HELP }, { web("/issues") }, { route = Route.ABOUT }, leave)
                     route == Route.HELP -> HelpScreen(leave)
                     route == Route.ABOUT -> AboutScreen(version, { web("") }, leave)
                     current == null -> Surface(Modifier.fillMaxSize()) { bar() }
                     route == Route.BUILT_IN && current.role == SpaceRole.OWNED_WORK -> BuiltInScreen(builtIn, busy, bar, ::addBuiltIn, { openApp(it.pkg, it.label) }, leave)
                     current.role == SpaceRole.OTHER_WORK -> OtherWorkScreen()
+                    route == Route.FREEZING && work -> FreezingScreen(freezing, current.apps, busy, bar, leave, { route = Route.GROUP },
+                        { update { plan.setMinutes(it); true } }, ::spare, { toHome { it.freezeGroup() } }, ::freezeGroupNow)
+                    route == Route.GROUP && work -> PickScreen("Freeze group", Glyphs.back, "Back", current.apps, freezing.group, leave, { member(listOf(it.pkg), it.pkg !in freezing.group) },
+                        { current.apps.map { it.pkg }.let { all -> member(all, !freezing.group.containsAll(all)) } }, bar) {}
+                    route == Route.MORE && work && current.apps.any { it.pkg == subject } -> current.apps.first { it.pkg == subject }.let { app ->
+                        MoreScreen(app, more, app.pkg in freezing.group, bar, leave, { member(listOf(app.pkg), it) }, { update { engine.allowWidgets(app.pkg, it) } },
+                            { update { engine.allowConnection(app.pkg, it) } }, { toHome { it.openApp(app) } })
+                    }
+                    picking -> PickScreen("${chosen.size} selected", Glyphs.close, "Stop selecting", current.apps, chosen, { chosen = emptySet() }, { chosen = if (it.pkg in chosen) chosen - it.pkg else chosen + it.pkg },
+                        { chosen = if (chosen.size == current.apps.size) emptySet() else current.apps.map { it.pkg }.toSet() }, bar) {
+                        PickBar(busy, { changeSeveral(true) }, { changeSeveral(false) }, {
+                            val added = chosen
+                            chosen = emptySet()
+                            update("${count(added.size)} ${if (added.size == 1) "is" else "are"} in the freeze group.") { plan.setMember(added, true); true }
+                        }, ::removeSeveral)
+                    }
                     current.role == SpaceRole.OWNED_WORK -> WorkScreen(current.apps, windowOpen, busy, bar, { lifecycleScope.launch { endInstallWindow() } }, ::freeze,
-                        { sheetFor = it }, ::openOther, { sheetFor = Unit }, ::pickFile) { route = Route.SETTINGS }
+                        { sheetFor = it }, { chosen = setOf(it.pkg) }, ::openOther, { sheetFor = Unit }, ::pickFile) { route = Route.SETTINGS }
                     setup -> SetupScreen(current.provision, bar, ::setUp) { setupLater = true; route = Route.HOME }
                     else -> PersonalScreen(current.personal, current.canOpenOther, busy, bar, { if (current.canOpenOther) copyToWork(it) else route = Route.SETUP }, { sheetFor = it },
                         { if (current.canOpenOther) openOther() else route = Route.SETUP }) { route = Route.SETTINGS }
@@ -428,6 +540,7 @@ class MainActivity : ComponentActivity() {
                     is AppEntry -> ActionSheet(target.label, if (target.frozen) "Frozen, with its data kept" else "Its own account and data, apart from Personal", { AppTile(target.pkg, 86.dp, target.frozen) }, listOfNotNull(
                         SheetAction(Glyphs.open, if (target.frozen) "Thaw and open" else "Open", null, green) { thawThen(target) { openApp(target.pkg, target.label) } },
                         SheetAction(Glyphs.freeze, if (target.frozen) "Thaw" else "Freeze", if (target.frozen) "Lets it run and notify again" else "Stops it and hides its icon. Its data stays.", SpacesColors.ice) { freeze(target) },
+                        SheetAction(Glyphs.more, "More for this app", "Freeze group, widgets, home screen", plain) { subject = target.pkg; route = Route.MORE; refresh() },
                         if (target.frozen) null else SheetAction(Glyphs.info, "App info", null, plain) { appInfo(target.pkg) },
                         // Android cannot remove its own apps. Freezing one does the same without that.
                         if (target.builtIn) null else SheetAction(Glyphs.remove, "Remove from Work", "Erases its data in Work. Android asks first.", MaterialTheme.colorScheme.error) { thawThen(target) { remove(target) } })) { sheetFor = null }
