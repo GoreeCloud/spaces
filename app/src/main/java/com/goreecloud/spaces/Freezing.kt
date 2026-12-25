@@ -12,6 +12,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.PowerManager
 import android.os.Process
 import kotlin.concurrent.thread
@@ -82,27 +84,45 @@ class FreezeWatch : DeviceAdminService() {
     }
 }
 
-/** Freezes at once, or when the chosen time has passed with the screen still off. */
+/**
+ * Freezes at once, or when the chosen time has passed with the screen still off.
+ * Two timers wait for that. The first is on time, and works while [FreezeWatch] runs. The second is a backup:
+ * it survives if Spaces is stopped, but Android may let it wait up to ten minutes longer. Freezing twice is harmless.
+ */
 class FreezeTimer : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        if (context.getSystemService(PowerManager::class.java).isInteractive) return
-        briefly { FreezePlan(context).freezeInTheDark() }
-    }
+    override fun onReceive(context: Context, intent: Intent) = briefly { due(context) }
     internal companion object {
+        private val worker by lazy { Handler(HandlerThread("freeze").apply { start() }.looper) }
+        private var waiting: AlarmManager.OnAlarmListener? = null
+        private fun due(context: Context) {
+            if (!context.getSystemService(PowerManager::class.java).isInteractive) FreezePlan(context).freezeInTheDark()
+        }
         private fun alarm(context: Context) = PendingIntent.getBroadcast(context, 0, Intent(context, FreezeTimer::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        fun dark(context: Context) {
+        @Synchronized fun dark(context: Context) {
+            cancel(context)
             val plan = FreezePlan(context)
             val now = System.currentTimeMillis()
             plan.darkSince = now
             when (val minutes = plan.minutes) {
                 FreezePlan.OFF -> Unit
                 0 -> plan.freezeInTheDark()
-                else -> context.getSystemService(AlarmManager::class.java)
-                    .setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, now + minutes * 60_000L, alarm(context))
+                else -> {
+                    val app = context.applicationContext
+                    val clock = app.getSystemService(AlarmManager::class.java)
+                    val listener = AlarmManager.OnAlarmListener { runCatching { due(app) } }
+                    waiting = listener
+                    clock.setExact(AlarmManager.RTC_WAKEUP, now + minutes * 60_000L, "freeze", listener, worker)
+                    clock.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, now + minutes * 60_000L, alarm(app))
+                }
             }
         }
-        fun cancel(context: Context) = context.getSystemService(AlarmManager::class.java).cancel(alarm(context))
+        @Synchronized fun cancel(context: Context) {
+            val clock = context.getSystemService(AlarmManager::class.java)
+            waiting?.let(clock::cancel)
+            waiting = null
+            clock.cancel(alarm(context))
+        }
     }
 }
 

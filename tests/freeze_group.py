@@ -163,7 +163,7 @@ def by_screen(user):
     until(lambda: states(user) == {"chat": True, "mail": True, "notes": False}, "the group froze after the wait", timeout=780)
     waited = time.monotonic() - began
     print("Waited %.0f seconds for five minutes" % waited, flush=True)
-    assert waited > 285, "Froze before the chosen time"
+    assert 285 < waited < 400, "Did not keep to the chosen time"
     wake_screen()
 
 def spare_what_is_open(user):
