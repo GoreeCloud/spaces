@@ -218,9 +218,9 @@ def pin(user):
     end = time.monotonic() + 40
     while time.monotonic() < end:
         texts = [n.get("text") or "" for n in dump_nodes()]
-        for wanted in ("Add to home screen", "Add automatically", "ADD AUTOMATICALLY"):
-            if wanted in texts and wanted != "Add to home screen" or texts.count("Add to home screen") == 1 and "Cancel" in texts:
-                click_text(wanted if wanted in texts else "Add to home screen")
+        for wanted in ("add to home screen", "add automatically"):
+            if [t.casefold() for t in texts].count(wanted) == 1:
+                click_text(wanted)
                 time.sleep(3)
                 return
         time.sleep(2)

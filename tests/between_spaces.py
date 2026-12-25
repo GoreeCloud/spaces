@@ -18,7 +18,7 @@ def crosses(user, *query):
     return "ForwardIntentTo" in adb("shell", "cmd", "package", "query-activities", "--brief", "--user", user, *query)
 
 SEND = ("-a", "android.intent.action.SEND", "-c", "android.intent.category.DEFAULT", "-t", "text/plain")
-LINK = ("-a", "android.intent.action.VIEW", "-c", "android.intent.category.DEFAULT", "-c", "android.intent.category.BROWSABLE", "-d", "https://example.test/")
+LINK = ("-a", "android.intent.action.VIEW", "-c", "android.intent.category.DEFAULT", "-c", "android.intent.category.BROWSABLE", "-d", "https://spaces-qa.example.test/")
 PICK = ("-a", "android.intent.action.OPEN_DOCUMENT", "-c", "android.intent.category.DEFAULT", "-c", "android.intent.category.OPENABLE", "-t", "image/png")
 SAVE = ("-a", "android.intent.action.CREATE_DOCUMENT", "-c", "android.intent.category.DEFAULT", "-c", "android.intent.category.OPENABLE", "-t", "image/png")
 
@@ -80,24 +80,34 @@ def copy_back(user):
     assert not left, "Work kept a temporary copy: " + repr(left)
     print("Verified: an app can be copied back to Personal, and canceling copies nothing.", flush=True)
 
+def opens_links(user, pkg):
+    adb("shell", "pm", "set-app-links-allowed", "--user", user, "--package", pkg, "true")
+    adb("shell", "pm", "set-app-links-user-selection", "--user", user, "--package", pkg, "true", "spaces-qa.example.test")
+
 def choices(user):
-    before = contact_rules()
-    print("Contact rules at the start:", before, flush=True)
+    # One app that opens the made-up address in each space. Android only carries a link to a space that has one.
+    adb("install", "--user", "0", "qa-fixture/build/outputs/apk/chat/debug/qa-fixture-chat-debug.apk")
+    opens_links("0", FIXTURE + ".chat")
+    opens_links(user, BANK)
     base = {name: (crosses("0", *q), crosses(user, *q)) for name, q in (("send", SEND), ("link", LINK), ("pick", PICK), ("save", SAVE))}
     print("Android's own defaults (Personal, Work):", base, flush=True)
     assert not base["send"][1] and not base["link"][1] and not base["pick"][0], "Something already leaves Work"
     start(user, ACTIVITY)
     allow_captures()
+    before = contact_rules()
+    print("Contact rules at the start:", before, flush=True)
+    assert "disableCallerId=true" in before and "disableContactsSearch=true" in before, "Work contacts were not kept out of Personal"
     click_label("Settings")
     click_label("Between the spaces")
     wait_text("Spaces keeps these off until you turn them on.")
     save_screen("between")
     save_large_text("between", "Share and open links")
     click_text("Share and open links")
-    until(lambda: crosses("0", *SEND) and crosses(user, *SEND) and crosses(user, *LINK), "sharing and links reach the other space")
+    until(lambda: crosses("0", *SEND) and crosses(user, *SEND), "sharing reaches the other space, both ways")
+    until(lambda: crosses("0", *LINK) and crosses(user, *LINK), "links reach the other space, both ways")
     assert not crosses("0", *PICK), "Sharing also opened files"
     click_text("Share and open links")
-    until(lambda: not crosses(user, *SEND) and not crosses(user, *LINK), "turning it off stops that")
+    until(lambda: not crosses(user, *SEND) and not crosses(user, *LINK) and not crosses("0", *LINK), "turning it off stops that")
     click_text("Browse files")
     until(lambda: all(crosses(u, *q) for u in ("0", user) for q in (PICK, SAVE)), "files can be opened and saved across, both ways")
     click_text("Show Work contacts in Personal")
