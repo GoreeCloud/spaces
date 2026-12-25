@@ -46,7 +46,8 @@ def run_app(user, pkg):
     wait_text("QA counter")
 
 def alarms():
-    return [l for l in adb("shell", "dumpsys", "alarm").splitlines() if "FreezeTimer" in l]
+    """Alarms that are still waiting. Android also lists old ones, which do not count."""
+    return [l for l in adb("shell", "dumpsys", "alarm").splitlines() if re.match(r"\s*RTC\w* #\d+: Alarm\{", l) and l.rstrip().endswith(PKG + "}")]
 
 def start_home(user):
     """Opens Spaces on its list. Android does not stop the app that owns Work, so it may still be on another page."""
