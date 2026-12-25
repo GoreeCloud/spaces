@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-feature android:name="android.software.managed_users" android:required="false" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <!-- Hides windows that other apps draw over Spaces, while Spaces is open. -->
@@ -7,6 +7,12 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <!-- Only to ask Android to remove an app from Work. Android confirms each time. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES"/>
+    <!-- Only to leave apps in use alone when freezing. Off until someone turns it on in Android's settings. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions"/>
+    <!-- Only for the stand-in payment service, which is off until someone turns it on. -->
+    <uses-permission android:name="android.permission.NFC"/>
+    <uses-feature android:name="android.hardware.nfc" android:required="false"/>
+    <uses-feature android:name="android.hardware.nfc.hce" android:required="false"/>
     <!-- Only Spaces itself, in the other profile, may hand over an app file. -->
     <permission android:name="com.goreecloud.spaces.permission.COPY_TO_WORK" android:protectionLevel="signature"/>
     <uses-permission android:name="com.goreecloud.spaces.permission.COPY_TO_WORK"/>
@@ -20,9 +26,24 @@
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
         <activity-alias android:name=".ReceiveCopy" android:targetActivity=".MainActivity" android:exported="true" android:permission="com.goreecloud.spaces.permission.COPY_TO_WORK">
-            <intent-filter><action android:name="com.goreecloud.spaces.action.COPY_TO_WORK"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="application/vnd.android.package-archive"/></intent-filter>
+            <intent-filter><action android:name="com.goreecloud.spaces.action.COPY_TO_WORK"/><action android:name="com.goreecloud.spaces.action.COPY_TO_PERSONAL"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="application/vnd.android.package-archive"/></intent-filter>
         </activity-alias>
         <receiver android:name=".InstallStatusReceiver" android:exported="false"/>
+        <!-- Runs home-screen buttons. Only the home screen can start it, on behalf of Spaces. -->
+        <activity android:name=".ShortcutActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@android:style/Theme.NoDisplay"/>
+        <!-- Only Spaces in Work may use it, to turn the stand-in on or off in Personal. -->
+        <activity android:name=".PaymentSwitch" android:exported="true" android:permission="com.goreecloud.spaces.permission.COPY_TO_WORK" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter><action android:name="com.goreecloud.spaces.action.PAYMENT_STAND_IN"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
+        </activity>
+        <service android:name=".PaymentStandIn" android:enabled="false" android:exported="true" android:label="@string/payment_stand_in" android:permission="android.permission.BIND_NFC_SERVICE">
+            <intent-filter><action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
+            <meta-data android:name="android.nfc.cardemulation.host_apdu_service" android:resource="@xml/payment_stand_in"/>
+        </service>
+        <receiver android:name=".FreezeTimer" android:exported="false"/>
+        <!-- Android itself runs this for the app that owns Work. Off until someone chooses to freeze by screen. -->
+        <service android:name=".FreezeWatch" android:enabled="false" android:exported="true" android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <intent-filter><action android:name="android.app.action.DEVICE_ADMIN_SERVICE"/></intent-filter>
+        </service>
         <service android:name=".InstallWindowJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
         <receiver android:name=".SpacesAdmin" android:permission="android.permission.BIND_DEVICE_ADMIN" android:exported="true">
             <meta-data android:name="android.app.device_admin" android:resource="@xml/device_admin"/>

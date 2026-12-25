@@ -50,3 +50,18 @@ jobs:
       SPACES_DISPOSABLE_QA: 'yes'
       SPACES_TEST: install_consent
     steps: *steps
+  # Includes one real wait of five minutes.
+  freeze-group:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SPACES_DISPOSABLE_QA: 'yes'
+      SPACES_TEST: freeze_group
+    steps: *steps
+  between-spaces:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SPACES_DISPOSABLE_QA: 'yes'
+      SPACES_TEST: between_spaces
+    steps: *steps

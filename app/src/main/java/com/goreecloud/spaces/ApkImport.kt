@@ -38,8 +38,8 @@ internal object ImportIntegrity {
 /** OWN_PROTECTION is the default restriction Spaces itself holds; POLICY_BLOCKED belongs to someone else. */
 internal enum class InstallAccess { WRONG_PROFILE, POLICY_BLOCKED, OWN_PROTECTION, PERMISSION_REQUIRED, ALLOWED, UNAVAILABLE }
 internal object InstallAccessPolicy {
-    fun evaluate(role: SpaceRole, blocked: Boolean, ownProtection: Boolean, allowed: Boolean): InstallAccess = when {
-        role != SpaceRole.OWNED_WORK -> InstallAccess.WRONG_PROFILE
+    fun evaluate(role: SpaceRole, blocked: Boolean, ownProtection: Boolean, allowed: Boolean, handedOver: Boolean = false): InstallAccess = when {
+        !Guard.canReviewApk(role, "content", handedOver) -> InstallAccess.WRONG_PROFILE
         blocked -> InstallAccess.POLICY_BLOCKED
         ownProtection -> InstallAccess.OWN_PROTECTION
         allowed -> InstallAccess.ALLOWED
@@ -86,7 +86,9 @@ internal data class ImportReview(
 /** How the file presents itself. Its name and picture are its own claim, not proof. */
 internal class ReviewFace(val label: String, val picture: ImageBitmap?)
 
-internal class ApkImport(private val context: Context) {
+/** [handedOver] is true only while Spaces in the other space is sending one app. */
+internal class ApkImport(private val context: Context, private val handedOver: Boolean = false) {
+    private fun mayReview(scheme: String?) = Guard.canReviewApk(context.role(), scheme, handedOver)
     fun face(review: ImportReview): ReviewFace {
         val pm = context.packageManager
         val info = pm.getPackageArchiveInfo(review.file.absolutePath, 0)?.applicationInfo?.apply {
@@ -101,7 +103,7 @@ internal class ApkImport(private val context: Context) {
     }
     private val folder = File(context.cacheDir, "reviewed-apks")
     fun restoreReview(saved: android.os.Bundle): ImportReview? {
-        if (context.role() != SpaceRole.OWNED_WORK) return null
+        if (!mayReview("content")) return null
         val name = saved.getString("file") ?: return null
         val pkg = saved.getString("package") ?: return null
         val version = saved.getLong("version", -1)
@@ -155,7 +157,7 @@ internal class ApkImport(private val context: Context) {
         val blocked = (unknownSources && !own) ||
             user.hasUserRestriction(UserManager.DISALLOW_INSTALL_APPS) ||
             user.hasUserRestriction(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY)
-        InstallAccessPolicy.evaluate(context.role(), blocked, own, context.packageManager.canRequestPackageInstalls())
+        InstallAccessPolicy.evaluate(context.role(), blocked, own, context.packageManager.canRequestPackageInstalls(), handedOver)
     } catch (_: RuntimeException) { InstallAccess.UNAVAILABLE }
     private fun stage(uri: Uri, limit: Long): StagedFile {
         val file = File.createTempFile("spaces-", ".apk", folder)
@@ -173,7 +175,7 @@ internal class ApkImport(private val context: Context) {
     fun prepare(uri: Uri): ImportReview = prepare(listOf(uri))
     /** The main file comes first. Android itself checks later that the other parts fit it. */
     fun prepare(uris: List<Uri>): ImportReview {
-        check(uris.size in 1..Guard.MAX_PARTS && uris.distinct().size == uris.size && uris.all { Guard.canReviewApk(context.role(), it.scheme) })
+        check(uris.size in 1..Guard.MAX_PARTS && uris.distinct().size == uris.size && uris.all { mayReview(it.scheme) })
         check(folder.isDirectory || folder.mkdirs())
         val staged = mutableListOf<StagedFile>()
         try {
@@ -193,7 +195,7 @@ internal class ApkImport(private val context: Context) {
         }
     }
     fun verifyReview(review: ImportReview, expected: String) {
-        check(Guard.canReviewApk(context.role(), "content"))
+        check(mayReview("content"))
         check(ImportIntegrity.acceptsDigest(expected, review.receipt.sha256))
         for (part in review.files) {
             check(part.file.parentFile == folder && part.file.isFile && ReviewStateValidation.validName(part.file.name) &&
@@ -202,7 +204,7 @@ internal class ApkImport(private val context: Context) {
         }
     }
     fun verifyInstalled(review: ImportReview, resultOk: Boolean): InstallOutcome {
-        if (!resultOk || context.role() != SpaceRole.OWNED_WORK) return InstallOutcome.NOT_CONFIRMED
+        if (!resultOk || !mayReview("content")) return InstallOutcome.NOT_CONFIRMED
         val info = try {
             context.packageManager.getPackageInfo(review.pkg, PackageManager.GET_SIGNING_CERTIFICATES)
         } catch (_: PackageManager.NameNotFoundException) { return InstallOutcome.NOT_VISIBLE }

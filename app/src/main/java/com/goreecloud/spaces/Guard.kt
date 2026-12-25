@@ -22,16 +22,17 @@ internal object Guard {
         else -> CopyState.UNAVAILABLE
     }
     /** Only a file from Spaces' own provider in another profile, which Android marks with a user number. */
-    fun canReceiveCopy(role: SpaceRole, scheme: String?, authority: String?, ownPackage: String) =
-        canReviewApk(role, scheme) && authority != null && Regex("[0-9]{1,9}@" + Regex.escape("$ownPackage.reviewed")).matches(authority)
-    fun canReviewApk(role: SpaceRole, scheme: String?) =
-        role == SpaceRole.OWNED_WORK && scheme == "content"
-    fun canImportApk(role: SpaceRole, allowed: Boolean, scheme: String?) =
-        allowed && canReviewApk(role, scheme)
+    fun canReceiveCopy(role: SpaceRole, scheme: String?, authority: String?, ownPackage: String, toWork: Boolean = true) =
+        role == (if (toWork) SpaceRole.OWNED_WORK else SpaceRole.PERSONAL) && canReviewApk(role, scheme, true) && authority != null && Regex("[0-9]{1,9}@" + Regex.escape("$ownPackage.reviewed")).matches(authority)
+    /** Work may review any file you pick. Personal only takes an app that Spaces in Work hands over. */
+    fun canReviewApk(role: SpaceRole, scheme: String?, handedOver: Boolean = false) =
+        (role == SpaceRole.OWNED_WORK || (role == SpaceRole.PERSONAL && handedOver)) && scheme == "content"
+    fun canImportApk(role: SpaceRole, allowed: Boolean, scheme: String?, handedOver: Boolean = false) =
+        allowed && canReviewApk(role, scheme, handedOver)
     fun canExport(role: SpaceRole, own: String, target: String, system: Boolean, split: Boolean) =
         role == SpaceRole.PERSONAL && target != own && !system && !split && validPackage(target)
     /** Unlike saving to one file, copying takes every part of an app along. */
     fun canCopy(role: SpaceRole, own: String, target: String, system: Boolean) =
-        role == SpaceRole.PERSONAL && target != own && !system && validPackage(target)
+        role != SpaceRole.OTHER_WORK && target != own && !system && validPackage(target)
     fun validPackage(value: String) = value.length in 3..255 && Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+").matches(value)
 }

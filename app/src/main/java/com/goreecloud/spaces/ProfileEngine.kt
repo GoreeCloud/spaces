@@ -4,7 +4,6 @@ import android.app.admin.DevicePolicyManager
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.CrossProfileApps
 import android.content.pm.LauncherApps
@@ -13,6 +12,14 @@ import android.net.Uri
 import android.os.UserManager
 
 internal enum class CopyState { IN_WORK, READY, UNAVAILABLE }
+/** How a freeze of the whole group went. */
+internal class GroupFreeze(val frozen: Set<String>, val failed: Int) {
+    fun words() = when {
+        failed > 0 -> "Android did not freeze ${count(failed)}."
+        frozen.isEmpty() -> "Nothing to freeze right now."
+        else -> if (frozen.size == 1) "1 app is frozen." else "${frozen.size} apps are frozen."
+    }
+}
 internal data class PersonalApp(val pkg: String, val label: String, val copy: CopyState, val singleFile: Boolean)
 internal data class AppEntry(val pkg: String, val label: String, val frozen: Boolean, val builtIn: Boolean = false)
 /** An app that came with the phone. */
@@ -89,24 +96,50 @@ internal class ProfileEngine(private val context: Context) {
         if (!value && suspended(pkg)) dpm.setPackagesSuspended(context.admin(), arrayOf(pkg), false)
         return dpm.isApplicationHidden(context.admin(), pkg) == value && (value || !suspended(pkg))
     }
-    /** Lets this phone's personal Spaces, and only Spaces, hand an app file to Work. Android carries it across. */
-    fun allowCopies() {
-        if (context.role() != SpaceRole.OWNED_WORK) return
-        val filter = IntentFilter(ACTION_COPY).apply { addCategory(Intent.CATEGORY_DEFAULT); addDataType(APK) }
-        dpm.clearCrossProfileIntentFilters(context.admin())
-        // Despite its name, this flag means: activities in Work may answer requests from Personal, and not the reverse.
-        dpm.addCrossProfileIntentFilter(context.admin(), filter, DevicePolicyManager.FLAG_MANAGED_CAN_ACCESS_PARENT)
+    /** Freezes every app of the group that is not frozen yet, except [spare]. */
+    fun freezeGroup(spare: Set<String> = emptySet()): GroupFreeze {
+        check(context.role() == SpaceRole.OWNED_WORK)
+        val members = FreezePlan(context).group
+        val (done, failed) = eligible().map { it.packageName }.filter { it in members && it !in spare && !frozen(it) }
+            .partition { runCatching { freeze(it, true) }.getOrDefault(false) }
+        return GroupFreeze(done.toSet(), failed.size)
     }
-    /** Android's own forwarder is named explicitly, so no other app can offer to take the file. */
-    fun copyIntent(files: List<Uri>): Intent {
-        check(context.role() == SpaceRole.PERSONAL && files.size in 1..Guard.MAX_PARTS && files.all { it.scheme == "content" })
-        val request = Intent(ACTION_COPY).addCategory(Intent.CATEGORY_DEFAULT).setDataAndType(files.first(), APK)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri("", files.first()).apply { files.drop(1).forEach { addItem(ClipData.Item(it)) } } }
+    fun more(pkg: String): MoreState {
+        check(context.role() == SpaceRole.OWNED_WORK)
+        val widgets = context.getSystemService(android.appwidget.AppWidgetManager::class.java).getInstalledProvidersForPackage(pkg, android.os.Process.myUserHandle())
+        return MoreState(widgets.isNotEmpty(), pkg in dpm.getCrossProfileWidgetProviders(context.admin()), pkg in dpm.getCrossProfilePackages(context.admin()))
+    }
+    fun allowWidgets(pkg: String, value: Boolean): Boolean {
+        check(context.role() == SpaceRole.OWNED_WORK && eligible().any { it.packageName == pkg })
+        if (value) dpm.addCrossProfileWidgetProvider(context.admin(), pkg) else dpm.removeCrossProfileWidgetProvider(context.admin(), pkg)
+        return more(pkg).widgets == value
+    }
+    /** Only makes it possible. Android still asks the person before the two copies may talk. */
+    fun allowConnection(pkg: String, value: Boolean): Boolean {
+        check(context.role() == SpaceRole.OWNED_WORK && eligible().any { it.packageName == pkg })
+        val now = dpm.getCrossProfilePackages(context.admin())
+        dpm.setCrossProfilePackages(context.admin(), if (value) now + pkg else now - pkg)
+        return more(pkg).connected == value
+    }
+    /** Android's own forwarder is named explicitly, so no other app can offer to take the files. */
+    private fun forwarded(request: Intent): Intent {
         val forwarder = pm.queryIntentActivities(request, PackageManager.MATCH_DEFAULT_ONLY).map { it.activityInfo }.single { it.packageName == "android" }
         return request.setClassName(forwarder.packageName, forwarder.name)
     }
+    /** Hands one app to Spaces in the other space. */
+    fun copyIntent(files: List<Uri>): Intent {
+        val role = context.role()
+        check(role != SpaceRole.OTHER_WORK && files.size in 1..Guard.MAX_PARTS && files.all { it.scheme == "content" })
+        return forwarded(Intent(if (role == SpaceRole.PERSONAL) ACTION_COPY else ACTION_COPY_BACK).addCategory(Intent.CATEGORY_DEFAULT).setDataAndType(files.first(), APK)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri("", files.first()).apply { files.drop(1).forEach { addItem(ClipData.Item(it)) } } })
+    }
+    fun paymentIntent(on: Boolean): Intent {
+        check(context.role() == SpaceRole.OWNED_WORK)
+        return forwarded(Intent(PaymentSwitch.ACTION).addCategory(Intent.CATEGORY_DEFAULT).putExtra(PaymentSwitch.ON, on))
+    }
     companion object {
         const val ACTION_COPY = "com.goreecloud.spaces.action.COPY_TO_WORK"
+        const val ACTION_COPY_BACK = "com.goreecloud.spaces.action.COPY_TO_PERSONAL"
         private const val APK = "application/vnd.android.package-archive"
     }
 }

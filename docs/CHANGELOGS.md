@@ -2,6 +2,31 @@
 
 There are no releases yet. These are development versions.
 
+## 0.1.0-dev.13 (build 13) — December 24, 2026
+
+**Added**
+
+- **Between the spaces**, in Work's settings. Each choice starts off:
+  - Share and open links with apps in the other space.
+  - Open and save files in the other space through Android's own file picker. Spaces needs no access to your files for this.
+  - Show Work contacts in Personal, for caller names and searches.
+  - A stand-in for contactless payments, for phones that only offer a payment app in Work if Personal has one too. It can't pay.
+- **Copy to Personal:** an app in Work can be copied back. Android asks before it installs, and the account and data stay in Work.
+
+**Changed**
+
+- Work contacts no longer show up in Personal by default. Android allows that by itself; Spaces now keeps it off until you turn it on.
+
+## 0.1.0-dev.12 (build 12) — December 24, 2026
+
+**Added**
+
+- **Freeze group:** choose apps in Work that freeze together. Freeze them with one button, or let Spaces do it when the screen turns off: at once, after 5 minutes, or after 30. Turning the screen on again first cancels it. It is off until you choose it.
+- **Leave apps in use alone:** apps that are open, playing music or otherwise busy can be skipped. This needs Android's usage access, which you turn on yourself in Android's settings.
+- **Home-screen buttons:** one that freezes the group, and one for any app in Work that thaws and opens it.
+- **Several apps at once:** hold an app in the list to select it, then freeze, thaw, group or remove them all.
+- **More for this app:** allow its widgets on your home screen, or let its two copies connect if the app supports that.
+
 ## 0.1.0-dev.11 (build 11) — December 24, 2026
 
 **Added**

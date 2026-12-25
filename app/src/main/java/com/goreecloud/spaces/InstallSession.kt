@@ -57,9 +57,9 @@ class InstallStatusReceiver : BroadcastReceiver() {
 internal class InstallSession(private val context: Context) {
     private val installer = context.packageManager.packageInstaller
 
-    fun create(review: ImportReview, expected: String, fromPersonal: Boolean): Int {
-        val importer = ApkImport(context)
-        check(Guard.canImportApk(context.role(), importer.access() == InstallAccess.ALLOWED, "content"))
+    fun create(review: ImportReview, expected: String, handedOver: Boolean): Int {
+        val importer = ApkImport(context, handedOver)
+        check(Guard.canImportApk(context.role(), importer.access() == InstallAccess.ALLOWED, "content", handedOver))
         importer.verifyReview(review, expected)
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(review.pkg)
@@ -67,7 +67,7 @@ internal class InstallSession(private val context: Context) {
             setInstallReason(PackageManager.INSTALL_REASON_USER)
             // Android must ask, even where it would trust a profile owner to install quietly.
             if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
-            if (Build.VERSION.SDK_INT >= 33) setPackageSource(if (fromPersonal) PackageInstaller.PACKAGE_SOURCE_OTHER else PackageInstaller.PACKAGE_SOURCE_LOCAL_FILE)
+            if (Build.VERSION.SDK_INT >= 33) setPackageSource(if (handedOver) PackageInstaller.PACKAGE_SOURCE_OTHER else PackageInstaller.PACKAGE_SOURCE_LOCAL_FILE)
         }
         val id = installer.createSession(params)
         try {

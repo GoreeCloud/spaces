@@ -1,0 +1,7 @@
+<host-apdu-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/payment_stand_in" android:requireDeviceUnlock="true">
+    <!-- An address that no payment terminal asks for. -->
+    <aid-group android:description="@string/payment_stand_in" android:category="payment">
+        <aid-filter android:name="F0474F5245455350414345" />
+    </aid-group>
+</host-apdu-service>
