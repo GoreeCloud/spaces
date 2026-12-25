@@ -104,6 +104,17 @@ internal class ProfileEngine(private val context: Context) {
             .partition { runCatching { freeze(it, true) }.getOrDefault(false) }
         return GroupFreeze(done.toSet(), failed.size)
     }
+    fun thawGroup() {
+        check(context.role() == SpaceRole.OWNED_WORK)
+        val members = FreezePlan(context).group
+        eligible().map { it.packageName }.filter { it in members && frozen(it) }.forEach { runCatching { freeze(it, false) } }
+    }
+    fun widgetState(): WidgetState {
+        check(context.role() == SpaceRole.OWNED_WORK)
+        val plan = FreezePlan(context)
+        val here = eligible().filter { it.packageName in plan.group }.sortedBy { it.loadLabel(pm).toString().lowercase() }.map { it.packageName }
+        return WidgetState(here.size, here.count { !frozen(it) }, if (plan.icons) here.take(3) else emptyList())
+    }
     fun more(pkg: String): MoreState {
         check(context.role() == SpaceRole.OWNED_WORK)
         val widgets = context.getSystemService(android.appwidget.AppWidgetManager::class.java).getInstalledProvidersForPackage(pkg, android.os.Process.myUserHandle())

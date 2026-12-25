@@ -65,3 +65,10 @@ jobs:
       SPACES_DISPOSABLE_QA: 'yes'
       SPACES_TEST: between_spaces
     steps: *steps
+  widget:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SPACES_DISPOSABLE_QA: 'yes'
+      SPACES_TEST: widget
+    steps: *steps

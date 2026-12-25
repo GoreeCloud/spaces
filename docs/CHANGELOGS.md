@@ -2,6 +2,12 @@
 
 There are no releases yet. These are development versions.
 
+## 0.1.0-dev.14 (build 14) — December 24, 2026
+
+**Added**
+
+- **A home-screen widget** that shows how many apps of your freeze group are active, and freezes or thaws them in one tap. It has a wide and a small size. App names never show. App icons stay hidden until you allow them, because anyone near your phone can see its home screen.
+
 ## 0.1.0-dev.13 (build 13) — December 24, 2026
 
 **Added**

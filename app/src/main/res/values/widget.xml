@@ -1,0 +1,16 @@
+<resources>
+    <!-- The same slate, green and ice as in SpacesColors.kt. The widget looks alike in light and dark, as Work does. -->
+    <color name="widget_slate">#26313F</color>
+    <color name="widget_ice">#A9DAF7</color>
+    <color name="widget_green">#35D08F</color>
+    <color name="widget_on_slate">#FFFFFF</color>
+    <color name="widget_soft_on_slate">#CBD6E2</color>
+    <color name="widget_on_ice">#12344A</color>
+    <color name="widget_soft_on_ice">#1F4A63</color>
+    <color name="widget_on_green">#05291A</color>
+    <string name="widget_name">Freeze group</string>
+    <string name="widget_about">Freeze or thaw your group of Work apps in one tap.</string>
+    <string name="widget_starting">Checking your apps</string>
+    <string name="widget_example">3 apps are active</string>
+    <string name="widget_freeze">Freeze</string>
+</resources>

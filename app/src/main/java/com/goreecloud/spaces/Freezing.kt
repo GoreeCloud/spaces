@@ -34,6 +34,9 @@ internal class FreezePlan(private val context: Context) {
         check(pkgs.all(Guard::validPackage))
         notes.edit().putStringSet("group", if (member) group + pkgs else group - pkgs.toSet()).commit()
     }
+    /** App icons on the home screen can be seen by anyone nearby, so they stay hidden until allowed. */
+    val icons: Boolean get() = notes.getBoolean("widget-icons", false)
+    fun setIcons(value: Boolean) { notes.edit().putBoolean("widget-icons", value).commit() }
     fun setSparing(value: Boolean) { notes.edit().putBoolean("sparing", value).commit() }
     fun setMinutes(value: Int) {
         check(value in CHOICES)
@@ -51,6 +54,7 @@ internal class FreezePlan(private val context: Context) {
     fun freezeInTheDark() {
         if (context.role() != SpaceRole.OWNED_WORK || minutes == OFF) return
         ProfileEngine(context).freezeGroup(if (sparing) AppUse(context).inUse(darkSince) else emptySet())
+        FreezeWidget.refresh(context)
     }
     companion object {
         const val OFF = -1
@@ -59,7 +63,7 @@ internal class FreezePlan(private val context: Context) {
 }
 
 /** Does short work off the main thread, and lets Android know when it is over. */
-private fun BroadcastReceiver.briefly(work: () -> Unit) {
+internal fun BroadcastReceiver.briefly(work: () -> Unit) {
     val pending = goAsync()
     thread { try { runCatching(work) } finally { pending.finish() } }
 }

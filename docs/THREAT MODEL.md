@@ -1,6 +1,6 @@
 # Threat model
 
-What could go wrong with Spaces, what stops it, and what is still open. It covers 0.1.0-dev.13. The author wrote and checked it; nobody else has reviewed it.
+What could go wrong with Spaces, what stops it, and what is still open. It covers 0.1.0-dev.14. The author wrote and checked it; nobody else has reviewed it.
 
 ## What Spaces protects
 
@@ -28,7 +28,7 @@ Spaces relies on Android to separate profiles, verify signatures and confirm ins
 | Another app draws over a button to trick you | On Android 12 and later, Android hides other apps' windows while Spaces is open | Emulator: a test overlay disappeared over Spaces and came back on the home screen |
 | A build dependency or the Gradle download is swapped | The build stops unless every SHA-256 matches | A wrong checksum for each one stopped the build |
 | Another app reads the files being installed | Spaces never shares what it staged in Work. In Personal, only the copy's receiver gets read-only access, to those files alone | Emulator |
-| Another app sends Spaces commands | The main screen ignores incoming data, and the setup screens accept calls only from Android | Code |
+| Another app sends Spaces commands | The main screen ignores incoming data, except that a request can open the Freezing page, which changes nothing by itself, and the setup screens accept calls only from Android | Code |
 | Another app hands a file to Work while posing as Personal | Only an app with Spaces' own signature may use that entrance, and it takes only files from Spaces' own provider in the other profile | Emulator: Android refused the test shell. Unit tests for the file's address |
 | Copying takes your data along | Only the app's own file is passed on, read-only, and Personal deletes its temporary copy afterward | Emulator |
 | Spaces removes an app by mistake | Android asks before every removal | Emulator |
@@ -43,6 +43,8 @@ Spaces relies on Android to separate profiles, verify signatures and confirm ins
 | Something leaves Work without your say | Sharing, links, files and contacts start off in Spaces, and each has its own switch. Android then passes on only what you pick. Android's own defaults, such as copying text or using the phone's dialer from Work, are not changed | Emulator: nothing crossed before a switch was on |
 | Another app hands Personal a file to install, posing as Work | The same entrance as for copies to Work: only Spaces' own signature, only its own files, and Android asks you | Emulator: Android refused the test shell. Unit tests |
 | Another app turns on the payment stand-in, or mistakes it for a real one | Only Spaces in Work can switch it. It is off by default, says that it can't pay, and refuses every request | Emulator: Android refused the test shell. Code |
+| Someone reads your apps from the home screen | The widget shows only a number. Icons appear only if you allow them, and names never do | Emulator |
+| Another app freezes or thaws your apps through the widget | Only Android and Spaces itself can reach it | Emulator: a request from the test shell changed nothing |
 | Your apps show up in logs | Spaces writes no logs | Code |
 
 ## Open risks

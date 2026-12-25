@@ -1,0 +1,22 @@
+<!-- Home screens draw this themselves, with their own text font. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_slate" android:clipToOutline="true" android:theme="@android:style/Theme.DeviceDefault">
+    <ImageView android:id="@+id/widget_preview_art" android:layout_width="196dp" android:layout_height="196dp" android:layout_gravity="end|center_vertical" android:layout_marginEnd="-42dp"
+        android:src="@drawable/widget_flake_ice" android:importantForAccessibility="no"/>
+    <ImageView android:id="@+id/widget_preview_empty" android:layout_width="106dp" android:layout_height="106dp" android:layout_gravity="end|center_vertical" android:layout_marginEnd="16dp"
+        android:src="@drawable/widget_empty" android:importantForAccessibility="no" android:visibility="gone"/>
+    <ImageView android:id="@+id/widget_preview_apps" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="end|bottom" android:layout_marginEnd="18dp" android:layout_marginBottom="14dp"
+        android:importantForAccessibility="no" android:visibility="gone"/>
+    <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="start|top" android:layout_marginStart="20dp" android:layout_marginTop="16dp" android:orientation="vertical">
+        <TextView android:id="@+id/widget_preview_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/widget_name"
+            android:textColor="@color/widget_on_slate" android:textSize="25sp" android:textStyle="bold" android:letterSpacing="-0.02" android:includeFontPadding="false" android:maxLines="1"/>
+        <TextView android:id="@+id/widget_preview_text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="@string/widget_example"
+            android:textColor="@color/widget_soft_on_slate" android:textSize="15sp" android:includeFontPadding="false" android:maxLines="1"/>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/widget_preview_button" android:layout_width="wrap_content" android:layout_height="48dp" android:layout_gravity="start|bottom" android:layout_marginStart="20dp" android:layout_marginBottom="18dp"
+        android:background="@drawable/widget_button_ice" android:gravity="center_vertical" android:paddingStart="15dp" android:paddingEnd="20dp">
+        <ImageView android:id="@+id/widget_preview_button_icon" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/widget_snow" android:importantForAccessibility="no"/>
+        <TextView android:id="@+id/widget_preview_button_text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="9dp" android:text="@string/widget_freeze"
+            android:textColor="@color/widget_on_ice" android:textSize="16sp" android:textStyle="bold" android:includeFontPadding="false" android:maxLines="1"/>
+    </LinearLayout>
+</FrameLayout>

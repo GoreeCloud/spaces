@@ -73,11 +73,11 @@ internal fun ActionLine(glyph: ImageVector, title: String, text: String, enabled
     }
 }
 
-internal data class FreezingState(val group: Set<String>, val minutes: Int, val sparing: Boolean)
+internal data class FreezingState(val group: Set<String>, val minutes: Int, val sparing: Boolean, val icons: Boolean = false)
 
 @Composable
 internal fun FreezingScreen(state: FreezingState, apps: List<AppEntry>, busy: Boolean, notice: @Composable () -> Unit, back: () -> Unit, change: () -> Unit,
-                            minutes: (Int) -> Unit, sparing: (Boolean) -> Unit, button: () -> Unit, freeze: () -> Unit) {
+                            minutes: (Int) -> Unit, sparing: (Boolean) -> Unit, button: () -> Unit, widget: () -> Unit, icons: (Boolean) -> Unit, freeze: () -> Unit) {
     val members = apps.filter { it.pkg in state.group }
     TallPage("Freezing", back, 206.dp, { LockedFlakeArt(it.padding(end = 12.dp), MaterialTheme.colorScheme.background) }, notice, {
         Button(freeze, Modifier.padding(horizontal = Edge).fillMaxWidth().heightIn(min = 56.dp), enabled = !busy && members.any { !it.frozen },
@@ -97,6 +97,8 @@ internal fun FreezingScreen(state: FreezingState, apps: List<AppEntry>, busy: Bo
         Choice("When the screen turns off", "Freezes the group for you, unless you turn the screen on again first.", listOf("Off", "At once", "5 min", "30 min"), FreezePlan.CHOICES.indexOf(state.minutes), { minutes(FreezePlan.CHOICES[it]) }, end = 10.dp)
         Toggle("Leave apps in use alone", "Such as music that is playing or the app you had open. Android asks you to let Spaces see which apps are in use.", state.sparing, state.minutes != FreezePlan.OFF, sparing)
         ActionLine(Glyphs.home, "Add a freeze button", "On your home screen, to freeze the group in one tap", members.isNotEmpty(), button)
+        ActionLine(Glyphs.widget, "Add the widget", "On your home screen, to see the group and freeze or thaw it", run = widget)
+        Toggle("Show app icons in the widget", "Anyone near your phone can see them. App names never show.", state.icons, change = icons)
     }
 }
 

@@ -47,6 +47,8 @@ class ShortcutActivity : Activity() {
         super.onCreate(savedInstanceState)
         val problem = try { run(); null } catch (_: RuntimeException) { "Android did not allow that. Open Spaces to see why." }
         if (problem != null) say(problem)
+        val app = applicationContext
+        kotlin.concurrent.thread { runCatching { FreezeWidget.refresh(app) } }
         finish()
     }
     private fun say(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()

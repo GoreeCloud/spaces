@@ -40,6 +40,11 @@
             <meta-data android:name="android.nfc.cardemulation.host_apdu_service" android:resource="@xml/payment_stand_in"/>
         </service>
         <receiver android:name=".FreezeTimer" android:exported="false"/>
+        <!-- Offered in Work only, where Spaces turns it on. -->
+        <receiver android:name=".FreezeWidget" android:enabled="false" android:exported="false" android:label="@string/widget_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/freeze_widget"/>
+        </receiver>
         <!-- Android itself runs this for the app that owns Work. Off until someone chooses to freeze by screen. -->
         <service android:name=".FreezeWatch" android:enabled="false" android:exported="true" android:permission="android.permission.BIND_DEVICE_ADMIN">
             <intent-filter><action android:name="android.app.action.DEVICE_ADMIN_SERVICE"/></intent-filter>
