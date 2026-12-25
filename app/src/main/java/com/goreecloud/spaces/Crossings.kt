@@ -2,12 +2,14 @@ package com.goreecloud.spaces
 
 import android.app.Activity
 import android.app.admin.DevicePolicyManager
+import android.app.admin.PackagePolicy
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.nfc.cardemulation.HostApduService
+import android.os.Build
 import android.os.Bundle
 
 internal data class CrossingState(val share: Boolean = false, val files: Boolean = false, val contacts: Boolean = false, val payments: Boolean = false)
@@ -42,9 +44,18 @@ internal class Crossings(private val context: Context) {
             }, BOTH)
         }
         if (now.files) add(typed(Intent.ACTION_OPEN_DOCUMENT, Intent.ACTION_GET_CONTENT, Intent.ACTION_CREATE_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE) }, BOTH)
-        // The newer replacement for these two does the same, and Android keeps both in step.
-        @Suppress("DEPRECATION") dpm.setCrossProfileContactsSearchDisabled(context.admin(), !now.contacts)
-        @Suppress("DEPRECATION") dpm.setCrossProfileCallerIdDisabled(context.admin(), !now.contacts)
+        contacts(now.contacts)
+    }
+    private fun contacts(allowed: Boolean) {
+        if (Build.VERSION.SDK_INT >= 34) {
+            // The older calls below still let the phone's own apps see Work contacts here. An empty list lets nobody.
+            val rule = if (allowed) null else PackagePolicy(PackagePolicy.PACKAGE_POLICY_ALLOWLIST, emptySet())
+            dpm.managedProfileContactsAccessPolicy = rule
+            dpm.managedProfileCallerIdAccessPolicy = rule
+        } else {
+            @Suppress("DEPRECATION") dpm.setCrossProfileContactsSearchDisabled(context.admin(), !allowed)
+            @Suppress("DEPRECATION") dpm.setCrossProfileCallerIdDisabled(context.admin(), !allowed)
+        }
     }
     private fun add(filter: IntentFilter, way: Int) = dpm.addCrossProfileIntentFilter(context.admin(), filter, way)
     private fun app(action: String) = IntentFilter(action).apply { addCategory(Intent.CATEGORY_DEFAULT); addDataType("application/vnd.android.package-archive") }

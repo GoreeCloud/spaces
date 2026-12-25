@@ -27,7 +27,9 @@ def stand_in():
         if "enabledComponents:" in adb("shell", "dumpsys", "package", PKG) else False
 
 def contact_rules():
-    return [l.strip() for l in adb("shell", "dumpsys", "device_policy").splitlines() if re.search(r"caller.?id|contacts", l, re.I)]
+    """Android's own record of who in Personal may see Work contacts, for the profile that Spaces owns."""
+    lines = [l.strip() for l in adb("shell", "dumpsys", "device_policy").splitlines()]
+    return [" ".join(lines[i:i + 3]) for i, l in enumerate(lines) if re.match(r"managedProfile(CallerId|Contacts)", l)]
 
 def prepare():
     adb("install", "app/build/outputs/apk/debug/app-debug.apk")
@@ -85,6 +87,7 @@ def opens_links(user, pkg):
     adb("shell", "pm", "set-app-links-user-selection", "--user", user, "--package", pkg, "true", "spaces-qa.example.test")
 
 def choices(user):
+    untouched = contact_rules()
     # One app that opens the made-up address in each space. Android only carries a link to a space that has one.
     adb("install", "--user", "0", "qa-fixture/build/outputs/apk/chat/debug/qa-fixture-chat-debug.apk")
     opens_links("0", FIXTURE + ".chat")
@@ -95,8 +98,8 @@ def choices(user):
     start(user, ACTIVITY)
     allow_captures()
     before = contact_rules()
-    print("Contact rules at the start:", before, flush=True)
-    assert "disableCallerId=true" in before and "disableContactsSearch=true" in before, "Work contacts were not kept out of Personal"
+    print("Contact rules without Spaces:", untouched, "\nContact rules when off:", before, flush=True)
+    assert before != untouched, "Work contacts were not kept out of Personal"
     click_label("Settings")
     click_label("Between the spaces")
     wait_text("Spaces keeps these off until you turn them on.")
