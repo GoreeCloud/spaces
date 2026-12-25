@@ -466,7 +466,7 @@ internal fun BackRow(back: () -> Unit) = Box(Modifier.padding(start = 12.dp, top
 /** A page with words and, beside its title, a picture of what it is for. */
 @Composable
 private fun PlainPage(title: String, back: () -> Unit, art: @Composable (Modifier) -> Unit, content: @Composable ColumnScope.() -> Unit) = Column(
-    Page.background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).systemBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally
+    Page.background(MaterialTheme.colorScheme.background).statusBarsPadding().verticalScroll(rememberScrollState()).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally
 ) {
     Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
         Box(Modifier.fillMaxWidth()) {
@@ -566,7 +566,7 @@ internal fun HelpScreen(back: () -> Unit) = PlainPage("Help", back, { BubbleArt(
 
 @Composable
 internal fun AboutScreen(version: String, source: () -> Unit, back: () -> Unit) = Column(
-    Page.background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).systemBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally
+    Page.background(MaterialTheme.colorScheme.background).statusBarsPadding().verticalScroll(rememberScrollState()).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally
 ) {
     Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
         BackRow(back)

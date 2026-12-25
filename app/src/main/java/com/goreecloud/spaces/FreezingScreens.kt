@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun TallPage(title: String, back: () -> Unit, artHeight: Dp, art: @Composable (Modifier) -> Unit, notice: @Composable () -> Unit,
                       bottom: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) = Box(Page.background(MaterialTheme.colorScheme.background)) {
-    Column(Page.verticalScroll(rememberScrollState()).systemBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Page.statusBarsPadding().verticalScroll(rememberScrollState()).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
             Box(Modifier.fillMaxWidth()) {
                 BackRow(back)
@@ -108,7 +108,7 @@ internal data class MoreState(val hasWidgets: Boolean, val widgets: Boolean, val
 @Composable
 internal fun MoreScreen(app: AppEntry, more: MoreState, member: Boolean, notice: @Composable () -> Unit, back: () -> Unit,
                         group: (Boolean) -> Unit, widgets: (Boolean) -> Unit, connect: (Boolean) -> Unit, home: () -> Unit, copy: (() -> Unit)?) = Box(Page.background(MaterialTheme.colorScheme.background)) {
-    Column(Page.verticalScroll(rememberScrollState()).systemBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Page.statusBarsPadding().verticalScroll(rememberScrollState()).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
             BackRow(back)
             Box(Modifier.padding(start = Edge, top = 12.dp)) { AppTile(app.pkg, 92.dp, app.frozen) }

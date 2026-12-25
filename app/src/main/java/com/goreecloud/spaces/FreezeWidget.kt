@@ -31,7 +31,7 @@ internal class WidgetState(val total: Int, val active: Int, val icons: List<Stri
     }
     val button get() = if (empty) "Choose apps" else if (frozen) "Thaw" else "Freeze"
     /** All the words there is room for when the widget is small. */
-    val short get() = if (empty) "Choose apps" else if (frozen) "$total frozen" else "Freeze $active"
+    val short get() = if (empty) "Choose" else if (frozen) "$total frozen" else "Freeze $active"
     /** For a screen reader, where the small widget is one button. */
     val spoken get() = if (empty) "Choose apps for the freeze group" else "$text. $button the group"
 }
@@ -71,10 +71,10 @@ class FreezeWidget : AppWidgetProvider() {
             if (ids.isEmpty()) return
             val state = ProfileEngine(context).widgetState()
             for (id in ids) manager.updateAppWidget(id, if (Build.VERSION.SDK_INT >= 31) RemoteViews(mapOf(
-                SizeF(110f, 110f) to small(context, state), SizeF(WIDE, 110f) to wide(context, state, false), SizeF(WIDE, TALL) to wide(context, state, true)))
+                SizeF(110f, 110f) to small(context, state), SizeF(WIDE, 110f) to low(context, state), SizeF(WIDE, TALL) to wide(context, state)))
             else manager.getAppWidgetOptions(id).let {
                 val height = it.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 160)
-                if (it.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250) < WIDE) small(context, state) else wide(context, state, height >= TALL)
+                if (it.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250) < WIDE) small(context, state) else if (height < TALL) low(context, state) else wide(context, state)
             })
         }
 
@@ -87,16 +87,26 @@ class FreezeWidget : AppWidgetProvider() {
             setOnClickPendingIntent(android.R.id.background, action(context, state))
         }
 
-        fun wide(context: Context, state: WidgetState, roomy: Boolean) = RemoteViews(context.packageName, R.layout.widget_wide).apply {
-            val dark = context.getColor(R.color.widget_on_ice)
+        private fun RemoteViews.words(context: Context, state: WidgetState) {
             setInt(android.R.id.background, "setBackgroundResource", if (state.frozen) R.drawable.widget_ice else R.drawable.widget_slate)
             setTextViewText(R.id.widget_title, state.title)
-            setTextColor(R.id.widget_title, if (state.frozen) dark else context.getColor(R.color.widget_on_slate))
+            setTextColor(R.id.widget_title, context.getColor(if (state.frozen) R.color.widget_on_ice else R.color.widget_on_slate))
             setTextViewText(R.id.widget_text, state.text)
             setTextColor(R.id.widget_text, context.getColor(if (state.frozen) R.color.widget_soft_on_ice else R.color.widget_soft_on_slate))
-            // Low widgets keep the title and the button, and say the rest to a screen reader.
-            setViewVisibility(R.id.widget_text, if (roomy) View.VISIBLE else View.GONE)
-            if (!roomy) setContentDescription(R.id.widget_title, "${state.title}. ${state.text}")
+            setContentDescription(R.id.widget_button, if (state.empty) "Choose apps" else "${state.button} the group")
+            setOnClickPendingIntent(R.id.widget_button, action(context, state))
+            setOnClickPendingIntent(android.R.id.background, open(context))
+        }
+        private fun glyph(state: WidgetState) = if (state.empty) R.drawable.widget_add else if (state.frozen) R.drawable.widget_sun else R.drawable.widget_snow
+
+        fun low(context: Context, state: WidgetState) = RemoteViews(context.packageName, R.layout.widget_low).apply {
+            words(context, state)
+            setInt(R.id.widget_button, "setBackgroundResource", if (state.empty) R.drawable.widget_round_green else if (state.frozen) R.drawable.widget_round_dark else R.drawable.widget_round_ice)
+            setImageViewResource(R.id.widget_button, glyph(state))
+        }
+
+        fun wide(context: Context, state: WidgetState) = RemoteViews(context.packageName, R.layout.widget_wide).apply {
+            words(context, state)
             val stack = if (state.icons.isEmpty()) null else runCatching { stack(context, state) }.getOrNull()
             setViewVisibility(R.id.widget_art, if (state.empty || stack != null) View.GONE else View.VISIBLE)
             setImageViewResource(R.id.widget_art, if (state.frozen) R.drawable.widget_flake_white else R.drawable.widget_flake_ice)
@@ -104,12 +114,9 @@ class FreezeWidget : AppWidgetProvider() {
             setViewVisibility(R.id.widget_apps, if (stack != null) View.VISIBLE else View.GONE)
             if (stack != null) setImageViewBitmap(R.id.widget_apps, stack)
             setInt(R.id.widget_button, "setBackgroundResource", if (state.empty) R.drawable.widget_button_green else if (state.frozen) R.drawable.widget_button_dark else R.drawable.widget_button_ice)
-            setImageViewResource(R.id.widget_button_icon, if (state.empty) R.drawable.widget_add else if (state.frozen) R.drawable.widget_sun else R.drawable.widget_snow)
+            setImageViewResource(R.id.widget_button_icon, glyph(state))
             setTextViewText(R.id.widget_button_text, state.button)
-            setTextColor(R.id.widget_button_text, if (state.empty) context.getColor(R.color.widget_on_green) else if (state.frozen) context.getColor(R.color.widget_on_slate) else dark)
-            setContentDescription(R.id.widget_button, if (state.empty) "Choose apps" else "${state.button} the group")
-            setOnClickPendingIntent(R.id.widget_button, action(context, state))
-            setOnClickPendingIntent(android.R.id.background, open(context))
+            setTextColor(R.id.widget_button_text, context.getColor(if (state.empty) R.color.widget_on_green else if (state.frozen) R.color.widget_on_slate else R.color.widget_on_ice))
         }
 
         private fun action(context: Context, state: WidgetState): PendingIntent = if (state.empty) open(context) else

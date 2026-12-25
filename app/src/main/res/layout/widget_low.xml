@@ -1,0 +1,11 @@
+<!-- For two rows with little height: words on the left, one round button on the right. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_slate" android:clipToOutline="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="20dp" android:paddingEnd="18dp" android:theme="@android:style/Theme.DeviceDefault">
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+        <TextView android:id="@+id/widget_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/widget_name"
+            android:textColor="@color/widget_on_slate" android:textSize="21sp" android:textStyle="bold" android:letterSpacing="-0.02" android:includeFontPadding="false" android:maxLines="1" android:ellipsize="end"/>
+        <TextView android:id="@+id/widget_text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="@string/widget_starting"
+            android:textColor="@color/widget_soft_on_slate" android:textSize="14sp" android:includeFontPadding="false" android:maxLines="2" android:ellipsize="end"/>
+    </LinearLayout>
+    <ImageView android:id="@+id/widget_button" android:layout_width="68dp" android:layout_height="68dp" android:layout_marginStart="12dp" android:background="@drawable/widget_round_ice" android:padding="17dp" android:src="@drawable/widget_snow"/>
+</LinearLayout>

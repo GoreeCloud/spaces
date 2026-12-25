@@ -63,8 +63,8 @@ class ImportQaRunner : Instrumentation() {
             File(folder, "$name.png").outputStream().use { check(picture.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
         }
         for ((name, state) in states) {
-            save("wide-$name", FreezeWidget.wide(targetContext, state, true), 350, 166)
-            save("low-$name", FreezeWidget.wide(targetContext, state, false), 250, 110)
+            save("wide-$name", FreezeWidget.wide(targetContext, state), 350, 166)
+            save("low-$name", FreezeWidget.low(targetContext, state), 250, 110)
             save("small-$name", FreezeWidget.small(targetContext, state), 160, 160)
             save("least-$name", FreezeWidget.small(targetContext, state), 110, 110)
         }

@@ -101,9 +101,14 @@ def refuse(user):
     subprocess.run(["adb", "-s", SERIAL, "shell", "am", "broadcast", "--user", user, "-n", PKG + "/.FreezeWidget", "-a", PKG + ".action.WIDGET_THAW"], text=True, capture_output=True, timeout=45, check=False)
     time.sleep(3)
     assert states(user) == GROUP_FROZEN, "Another caller used the widget"
-    record = adb("shell", "dumpsys", "package", PKG)
-    parts = dict(re.findall(r"^ {4}User (\d+):.*?$(.*?)(?=^ {4}User |\Z)", record, re.M | re.S))
-    assert "FreezeWidget" in parts[user] and "FreezeWidget" not in parts["0"], "The widget is not offered in Work alone"
+    # Android lists what each profile switched on, one profile after the other.
+    offered, now = set(), None
+    for line in adb("shell", "dumpsys", "package", PKG).splitlines():
+        found = re.match(r"\s*User (\d+):", line)
+        now = found.group(1) if found else now
+        if now and line.strip() == PKG + ".FreezeWidget":
+            offered.add(now)
+    assert offered == {user}, "The widget is not offered in Work alone: " + repr(offered)
     print("Verified: nobody else can use the widget, and Personal does not offer one.", flush=True)
 
 def main():
