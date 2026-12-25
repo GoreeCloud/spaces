@@ -135,7 +135,7 @@ def choices(user):
 def pick_across(user):
     """Android's own file picker in Personal offers Work once that is allowed."""
     adb("shell", "input", "keyevent", "HOME")
-    adb("shell", "am", "start", "--user", "0", "-a", "android.intent.action.OPEN_DOCUMENT", "-c", "android.intent.category.OPENABLE", "-t", "*/*")
+    adb("shell", "am", "start", "--user", "0", "-a", "android.intent.action.OPEN_DOCUMENT", "-c", "android.intent.category.OPENABLE", "-t", "text/plain")
     end = time.monotonic() + 40
     while time.monotonic() < end:
         texts = [n.get("text") for n in dump_nodes() if n.get("text")]
