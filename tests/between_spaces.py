@@ -82,16 +82,17 @@ def copy_back(user):
     assert not left, "Work kept a temporary copy: " + repr(left)
     print("Verified: an app can be copied back to Personal, and canceling copies nothing.", flush=True)
 
-def opens_links(user, pkg):
-    adb("shell", "pm", "set-app-links-allowed", "--user", user, "--package", pkg, "true")
-    adb("shell", "pm", "set-app-links-user-selection", "--user", user, "--package", pkg, "true", "spaces-qa.example.test")
+def opens_links(user, pkg, value):
+    adb("shell", "pm", "set-app-links-allowed", "--user", user, "--package", pkg, str(value).lower())
+    adb("shell", "pm", "set-app-links-user-selection", "--user", user, "--package", pkg, str(value).lower(), "spaces-qa.example.test")
 
 def choices(user):
     untouched = contact_rules()
-    # One app that opens the made-up address in each space. Android only carries a link to a space that has one.
+    # Android only carries a link to the other space when that one has the better app for it. Personal has it first.
     adb("install", "--user", "0", "qa-fixture/build/outputs/apk/chat/debug/qa-fixture-chat-debug.apk")
-    opens_links("0", FIXTURE + ".chat")
-    opens_links(user, BANK)
+    chat = FIXTURE + ".chat"
+    opens_links("0", chat, True)
+    opens_links(user, BANK, False)
     base = {name: (crosses("0", *q), crosses(user, *q)) for name, q in (("send", SEND), ("link", LINK), ("pick", PICK), ("save", SAVE))}
     print("Android's own defaults (Personal, Work):", base, flush=True)
     assert not base["send"][1] and not base["link"][1] and not base["pick"][0], "Something already leaves Work"
@@ -107,7 +108,10 @@ def choices(user):
     save_large_text("between", "Share and open links")
     click_text("Share and open links")
     until(lambda: crosses("0", *SEND) and crosses(user, *SEND), "sharing reaches the other space, both ways")
-    until(lambda: crosses("0", *LINK) and crosses(user, *LINK), "links reach the other space, both ways")
+    until(lambda: crosses(user, *LINK), "a link in Work reaches the app for it in Personal")
+    opens_links("0", chat, False)
+    opens_links(user, BANK, True)
+    until(lambda: crosses("0", *LINK), "a link in Personal reaches the app for it in Work")
     assert not crosses("0", *PICK), "Sharing also opened files"
     click_text("Share and open links")
     until(lambda: not crosses(user, *SEND) and not crosses(user, *LINK) and not crosses("0", *LINK), "turning it off stops that")
