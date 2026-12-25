@@ -98,9 +98,19 @@ class MainActivity : ComponentActivity() {
     // --- Setting up Work ---
 
     private val provision = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (it.resultCode == Activity.RESULT_OK) { say("Work is ready."); route = Route.HOME }
-        else say("Setup didn’t finish. If a work profile appeared anyway, you can remove it in Android’s settings.")
-        refresh()
+        val reported = it.resultCode == Activity.RESULT_OK
+        busy = true
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { engine.setupResult(reported) }.getOrDefault(SetupResult.NOTHING) }
+            if (result == SetupResult.READY) route = Route.HOME
+            say(when (result) {
+                SetupResult.READY -> "Work is ready."
+                SetupResult.ELSEWHERE -> "Android made a work profile, but Spaces isn’t in it. You can remove it in Android’s settings, then try again."
+                SetupResult.NOTHING -> "Setup didn’t finish, and nothing was created. You can try again."
+            })
+            busy = false
+            refresh()
+        }
     }
     private fun setUp() {
         try {
@@ -571,7 +581,7 @@ class MainActivity : ComponentActivity() {
                     }
                     current.role == SpaceRole.OWNED_WORK -> WorkScreen(current.apps, windowOpen, busy, bar, { lifecycleScope.launch { endInstallWindow() } }, ::freeze,
                         { sheetFor = it }, { chosen = setOf(it.pkg) }, ::openOther, { sheetFor = Unit }, ::pickFile) { route = Route.SETTINGS }
-                    setup -> SetupScreen(current.provision, bar, ::setUp) { setupLater = true; route = Route.HOME }
+                    setup -> SetupScreen(current.provision, busy, bar, ::setUp) { setupLater = true; route = Route.HOME }
                     else -> PersonalScreen(current.personal, current.canOpenOther, busy, bar, { if (current.canOpenOther) copyToWork(it) else route = Route.SETUP }, { sheetFor = it },
                         { if (current.canOpenOther) openOther() else route = Route.SETUP }) { route = Route.SETTINGS }
                 }

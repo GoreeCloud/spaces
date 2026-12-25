@@ -1,6 +1,8 @@
 package com.goreecloud.spaces
 
 internal enum class SpaceRole { PERSONAL, OWNED_WORK, OTHER_WORK }
+/** READY: Work exists with Spaces in it. ELSEWHERE: a profile exists without Spaces. */
+internal enum class SetupResult { READY, ELSEWHERE, NOTHING }
 internal object Guard {
     fun role(managed: Boolean, owner: Boolean): SpaceRole = when {
         managed && owner -> SpaceRole.OWNED_WORK
@@ -9,6 +11,13 @@ internal object Guard {
     }
     fun canProvision(role: SpaceRole, platformAllowed: Boolean, otherProfiles: Boolean) =
         role == SpaceRole.PERSONAL && platformAllowed && !otherProfiles
+    /** What exists decides how setup went, not what the setup screens reported. Null means that Android is still busy. */
+    fun setupResult(hasWork: Boolean, otherProfiles: Boolean, reported: Boolean, waited: Long): SetupResult? = when {
+        hasWork -> SetupResult.READY
+        waited < (if (otherProfiles || reported) 45_000 else 4_000) -> null
+        otherProfiles -> SetupResult.ELSEWHERE
+        else -> SetupResult.NOTHING
+    }
     fun canFreeze(role: SpaceRole, ownPackage: String, target: String, system: Boolean, launchable: Boolean) =
         role == SpaceRole.OWNED_WORK && target != ownPackage && !system && launchable && validPackage(target)
     fun canAddBuiltIn(role: SpaceRole, ownPackage: String, target: String, builtIn: Boolean, inWork: Boolean) =

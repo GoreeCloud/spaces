@@ -306,9 +306,9 @@ private fun Fact(glyph: ImageVector, text: String) = Row(horizontalArrangement =
 
 /** First use. Android's own consent screens follow the button. */
 @Composable
-internal fun SetupScreen(available: Boolean, notice: @Composable () -> Unit, start: () -> Unit, later: () -> Unit) = Box(Page.background(MaterialTheme.colorScheme.background)) {
+internal fun SetupScreen(available: Boolean, busy: Boolean, notice: @Composable () -> Unit, start: () -> Unit, later: () -> Unit) = Box(Page.background(MaterialTheme.colorScheme.background)) {
     Column(Page.verticalScroll(rememberScrollState())) {
-        if (!available) Column(Modifier.widthIn(max = 640.dp).padding(horizontal = Edge).statusBarsPadding().padding(top = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (!available && !busy) Column(Modifier.widthIn(max = 640.dp).padding(horizontal = Edge).statusBarsPadding().padding(top = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (roomForArt()) ShutArt(Modifier.padding(bottom = 24.dp))
             Text("Work isn’t available right now", Modifier.semantics { heading() }, style = MaterialTheme.typography.displaySmall)
             Text("Android isn’t allowing a new work profile. This phone may already have one, from a job or a school. If so, leave it as it is.",
@@ -316,10 +316,11 @@ internal fun SetupScreen(available: Boolean, notice: @Composable () -> Unit, sta
         } else if (roomForArt()) Box(Modifier.fillMaxWidth().clipToBounds().statusBarsPadding()) {
             BriefcaseArt(Modifier.offset(x = (-46).dp, y = 4.dp).size(330.dp, 285.dp), MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.background)
         } else Spacer(Modifier.statusBarsPadding().height(32.dp))
-        if (available) Column(Modifier.widthIn(max = 640.dp).padding(horizontal = Edge).padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        if (available || busy) Column(Modifier.widthIn(max = 640.dp).padding(horizontal = Edge).padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Text("Give work its own space", Modifier.semantics { heading() }.padding(bottom = 4.dp), style = MaterialTheme.typography.displaySmall)
             Fact(Glyphs.lock, "Its own apps, accounts and files, kept apart from yours.")
             Fact(Glyphs.done, "Android asks you first. Its screens mention an IT admin: here, that’s only Spaces on this phone.")
+            Fact(Glyphs.info, "Some phones download Google’s setup app first. That can take a minute, and its screens may restart.")
             Fact(Glyphs.remove, "Removing it later erases what’s inside it.")
         }
         Spacer(Modifier.height(190.dp).navigationBarsPadding())
@@ -328,8 +329,9 @@ internal fun SetupScreen(available: Boolean, notice: @Composable () -> Unit, sta
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         notice()
         Spacer(Modifier.height(8.dp))
-        if (available) {
-            BigButton("Set up Work", true, start)
+        if (available || busy) {
+            if (busy) LinearProgressIndicator(Modifier.widthIn(max = 592.dp).fillMaxWidth().padding(horizontal = Edge))
+            BigButton(if (busy) "Android is finishing the setup" else "Set up Work", !busy, start)
             TextButton(later, Modifier.heightIn(min = 48.dp)) { Text("Not now") }
         } else BigButton("See my apps", true, later)
     }

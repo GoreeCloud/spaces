@@ -87,6 +87,7 @@ def accept():
             print("Setup step:", texts, flush=True)
         if PKG in packages and any("Your apps will show up here" in t for t in texts):
             print("Setup result message shown:", any("Work is ready" in t for t in texts), flush=True)
+            assert not any("didn’t finish" in t for t in texts), "Spaces reported a failure although Work exists"
             break
         if SETUP_PACKAGE in packages:
             forward = [n for n in nodes if (n.get("text") or "").strip().casefold() in FORWARD and n.get("enabled") == "true"]
