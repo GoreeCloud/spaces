@@ -11,6 +11,15 @@ class GuardTest {
   assertFalse(Guard.canProvision(SpaceRole.OWNED_WORK,true,false))
   assertFalse(Guard.canProvision(SpaceRole.OTHER_WORK,true,false))
  }
+ @Test fun whatExistsDecidesHowSetupWent() {
+  for (reported in listOf(true,false)) assertEquals(SetupResult.READY,Guard.setupResult(true,true,reported,0))
+  assertNull(Guard.setupResult(false,true,false,10_000))
+  assertNull(Guard.setupResult(false,false,true,10_000))
+  assertNull(Guard.setupResult(false,false,false,1_000))
+  assertEquals(SetupResult.NOTHING,Guard.setupResult(false,false,false,4_000))
+  assertEquals(SetupResult.NOTHING,Guard.setupResult(false,false,true,45_000))
+  assertEquals(SetupResult.ELSEWHERE,Guard.setupResult(false,true,false,45_000))
+ }
  @Test fun ownershipRequiresManagedProfile() {
   assertEquals(SpaceRole.PERSONAL,Guard.role(false,true))
   assertEquals(SpaceRole.OTHER_WORK,Guard.role(true,false))

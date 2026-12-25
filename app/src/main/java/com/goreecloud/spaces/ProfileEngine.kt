@@ -69,6 +69,15 @@ internal class ProfileEngine(private val context: Context) {
         Intent(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE)
             .putExtra(DevicePolicyManager.EXTRA_PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME, context.admin())
         else null
+    /** Waits for Android to finish. Some phones hand setup to Google's own app, whose answer can be wrong or early. */
+    fun setupResult(reported: Boolean): SetupResult {
+        val began = android.os.SystemClock.elapsedRealtime()
+        while (true) {
+            val others = context.getSystemService(UserManager::class.java).userProfiles.size > 1
+            Guard.setupResult(cross.targetUserProfiles.size == 1, others, reported, android.os.SystemClock.elapsedRealtime() - began)?.let { return it }
+            Thread.sleep(500)
+        }
+    }
     fun openOther() {
         check(context.role() != SpaceRole.OTHER_WORK)
         val user = cross.targetUserProfiles.single()
@@ -103,6 +112,17 @@ internal class ProfileEngine(private val context: Context) {
         val (done, failed) = eligible().map { it.packageName }.filter { it in members && it !in spare && !frozen(it) }
             .partition { runCatching { freeze(it, true) }.getOrDefault(false) }
         return GroupFreeze(done.toSet(), failed.size)
+    }
+    fun thawGroup() {
+        check(context.role() == SpaceRole.OWNED_WORK)
+        val members = FreezePlan(context).group
+        eligible().map { it.packageName }.filter { it in members && frozen(it) }.forEach { runCatching { freeze(it, false) } }
+    }
+    fun widgetState(): WidgetState {
+        check(context.role() == SpaceRole.OWNED_WORK)
+        val plan = FreezePlan(context)
+        val here = eligible().filter { it.packageName in plan.group }.sortedBy { it.loadLabel(pm).toString().lowercase() }.map { it.packageName }
+        return WidgetState(here.size, here.count { !frozen(it) }, if (plan.icons) here.take(3) else emptyList())
     }
     fun more(pkg: String): MoreState {
         check(context.role() == SpaceRole.OWNED_WORK)

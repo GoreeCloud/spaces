@@ -16,6 +16,7 @@ import kotlinx.coroutines.withTimeout
 class ImportQaRunner : Instrumentation() {
     private val fixturePackage = "com.goreecloud.spaces.qa"
     private var partsFolder: File? = null
+    private var widgetApps: List<String>? = null
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         if (arguments?.getString("disposable") != "yes" ||
@@ -26,11 +27,17 @@ class ImportQaRunner : Instrumentation() {
             return
         }
         partsFolder = arguments.getString("parts")?.let(::File)
+        widgetApps = arguments.getString("widgets")?.split(",")
         start()
     }
     override fun onStart() {
         val result = Bundle()
         try {
+            widgetApps?.let {
+                drawWidgets(it)
+                result.putString("stream", "\nSPACES_WIDGET_QA_PASS\n")
+                return finish(Activity.RESULT_OK, result)
+            }
             exercise()
             exerciseExpiry()
             exerciseParts(checkNotNull(partsFolder) { "Parts fixture required" })
@@ -40,6 +47,29 @@ class ImportQaRunner : Instrumentation() {
             result.putString("stream", "\nSPACES_IMPORT_QA_FAIL: " + e.javaClass.simpleName + ": " + e.message + "\n")
             finish(Activity.RESULT_CANCELED, result)
         }
+    }
+    /** Draws every state of the widget at several sizes, for the eye. Nothing is placed on a home screen. */
+    private fun drawWidgets(apps: List<String>) {
+        val folder = File(targetContext.filesDir, "widgets").apply { deleteRecursively(); check(mkdirs()) }
+        val states = mapOf("empty" to WidgetState(0, 0), "ready" to WidgetState(3, 3), "frozen" to WidgetState(3, 0), "icons" to WidgetState(3, 3, apps), "icons-frozen" to WidgetState(3, 0, apps))
+        val unit = targetContext.resources.displayMetrics.density
+        fun save(name: String, views: android.widget.RemoteViews, width: Int, height: Int) = runOnMainSync {
+            val view = views.apply(targetContext, android.widget.FrameLayout(targetContext))
+            val w = (width * unit).toInt(); val h = (height * unit).toInt()
+            view.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.makeMeasureSpec(h, android.view.View.MeasureSpec.EXACTLY))
+            view.layout(0, 0, w, h)
+            val picture = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+            view.draw(android.graphics.Canvas(picture))
+            File(folder, "$name.png").outputStream().use { check(picture.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
+        }
+        for ((name, state) in states) {
+            save("wide-$name", FreezeWidget.wide(targetContext, state), 350, 166)
+            save("low-$name", FreezeWidget.low(targetContext, state), 250, 110)
+            save("small-$name", FreezeWidget.small(targetContext, state), 160, 160)
+            save("least-$name", FreezeWidget.small(targetContext, state), 110, 110)
+        }
+        save("preview", android.widget.RemoteViews(targetContext.packageName, R.layout.widget_preview), 350, 166)
+        save("starting", android.widget.RemoteViews(targetContext.packageName, R.layout.widget_wide), 350, 166)
     }
     /** The window must open only on request, close on time and leave Android's restriction in force. */
     private fun exerciseExpiry() {

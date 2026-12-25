@@ -15,6 +15,7 @@ Everything here exists in the source. The "Tested" column says how far each one 
 | Leave apps in use alone | Emulator, with the open app. Unit tests for music and other busy apps | Real music, calls and navigation |
 | Home-screen buttons | Emulator, with Android's own launcher. Android refused another caller | Other launchers |
 | Several apps at once | Emulator: freeze, thaw, undo and group | Removing several |
+| Home-screen widget for the freeze group | Emulator, with Android's own launcher: before choosing apps, ready, frozen, with icons, and following changes made elsewhere. Every size drawn | Other launchers, resizing by hand, TalkBack |
 | Allow widgets and connected apps | Emulator: Android records a connected app | An app with widgets, and two copies that really connect |
 | Share, links and files between the spaces | Emulator: Android offers the other space when a choice is on, and no longer when it is off. Its file picker shows both spaces | Sending real files and links end to end |
 | Work contacts in Personal | Emulator: Android's own rule changes with the choice | Real contacts and calls |

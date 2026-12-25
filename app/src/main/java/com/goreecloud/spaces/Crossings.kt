@@ -45,6 +45,7 @@ internal class Crossings(private val context: Context) {
         }
         if (now.files) add(typed(Intent.ACTION_OPEN_DOCUMENT, Intent.ACTION_GET_CONTENT, Intent.ACTION_CREATE_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE) }, BOTH)
         contacts(now.contacts)
+        FreezeWidget.follow(context)
     }
     private fun contacts(allowed: Boolean) {
         if (Build.VERSION.SDK_INT >= 34) {

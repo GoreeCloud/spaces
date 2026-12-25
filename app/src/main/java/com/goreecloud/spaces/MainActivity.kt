@@ -84,8 +84,9 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             state = withContext(Dispatchers.IO) { try { engine.snapshot() } catch (_: RuntimeException) { null } }
             if (state?.role == SpaceRole.OWNED_WORK) withContext(Dispatchers.IO) {
-                freezing = FreezingState(plan.group, plan.minutes, plan.sparing)
+                freezing = FreezingState(plan.group, plan.minutes, plan.sparing, plan.icons)
                 crossing = crossings.state
+                runCatching { FreezeWidget.refresh(this@MainActivity) }
                 subject?.let { pkg -> runCatching { engine.more(pkg) }.getOrNull()?.let { more = it } }
             }
             state?.apps?.map { it.pkg }?.let { here -> chosen = chosen intersect here.toSet() }
@@ -97,9 +98,19 @@ class MainActivity : ComponentActivity() {
     // --- Setting up Work ---
 
     private val provision = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (it.resultCode == Activity.RESULT_OK) { say("Work is ready."); route = Route.HOME }
-        else say("Setup didn’t finish. If a work profile appeared anyway, you can remove it in Android’s settings.")
-        refresh()
+        val reported = it.resultCode == Activity.RESULT_OK
+        busy = true
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { engine.setupResult(reported) }.getOrDefault(SetupResult.NOTHING) }
+            if (result == SetupResult.READY) route = Route.HOME
+            say(when (result) {
+                SetupResult.READY -> "Work is ready."
+                SetupResult.ELSEWHERE -> "Android made a work profile, but Spaces isn’t in it. You can remove it in Android’s settings, then try again."
+                SetupResult.NOTHING -> "Setup didn’t finish, and nothing was created. You can try again."
+            })
+            busy = false
+            refresh()
+        }
     }
     private fun setUp() {
         try {
@@ -443,6 +454,13 @@ class MainActivity : ComponentActivity() {
         outState.putStringArrayList("chosen", ArrayList(chosen))
         super.onSaveInstanceState(outState)
     }
+    /** Straight to the list while no app is chosen. */
+    private fun freezingPage() = if (plan.group.isEmpty()) Route.GROUP else Route.FREEZING
+    /** The widget opens the page that belongs to it. Nothing else in a request is read. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == FREEZING && role() == SpaceRole.OWNED_WORK && importReview == null && !receiving) { route = freezingPage(); refresh() }
+    }
     override fun onResume() {
         super.onResume()
         if (askedForUse) {
@@ -473,7 +491,8 @@ class MainActivity : ComponentActivity() {
             if (Build.VERSION.SDK_INT >= 31) splashScreen.setSplashScreenTheme(R.style.Theme_Spaces_Work)
         }
         appearance = prefs.getInt("appearance", 0).coerceIn(0, 2)
-        route = savedInstanceState?.getString("route")?.let { runCatching { Route.valueOf(it) }.getOrNull() } ?: Route.HOME
+        route = savedInstanceState?.getString("route")?.let { runCatching { Route.valueOf(it) }.getOrNull() }
+            ?: if (work && intent.action == FREEZING) freezingPage() else Route.HOME
         setupLater = savedInstanceState?.getBoolean("setup-later") ?: false
         // Decides what the importer accepts, so it comes first.
         val incoming = intent.takeIf { it.action == ProfileEngine.ACTION_COPY || it.action == ProfileEngine.ACTION_COPY_BACK }
@@ -542,7 +561,8 @@ class MainActivity : ComponentActivity() {
                     route == Route.BUILT_IN && current.role == SpaceRole.OWNED_WORK -> BuiltInScreen(builtIn, busy, bar, ::addBuiltIn, { openApp(it.pkg, it.label) }, leave)
                     current.role == SpaceRole.OTHER_WORK -> OtherWorkScreen()
                     route == Route.FREEZING && work -> FreezingScreen(freezing, current.apps, busy, bar, leave, { route = Route.GROUP },
-                        { update { plan.setMinutes(it); true } }, ::spare, { toHome { it.freezeGroup() } }, ::freezeGroupNow)
+                        { update { plan.setMinutes(it); true } }, ::spare, { toHome { it.freezeGroup() } },
+                        { toHome { FreezeWidget.pin(this) } }, { update { plan.setIcons(it); true } }, ::freezeGroupNow)
                     route == Route.BETWEEN && work -> BetweenScreen(crossing, bar, leave, { next -> update { crossings.save(next); true } }, ::payments)
                     route == Route.GROUP && work -> PickScreen("Freeze group", Glyphs.back, "Back", current.apps, freezing.group, leave, { member(listOf(it.pkg), it.pkg !in freezing.group) },
                         { current.apps.map { it.pkg }.let { all -> member(all, !freezing.group.containsAll(all)) } }, bar) {}
@@ -561,7 +581,7 @@ class MainActivity : ComponentActivity() {
                     }
                     current.role == SpaceRole.OWNED_WORK -> WorkScreen(current.apps, windowOpen, busy, bar, { lifecycleScope.launch { endInstallWindow() } }, ::freeze,
                         { sheetFor = it }, { chosen = setOf(it.pkg) }, ::openOther, { sheetFor = Unit }, ::pickFile) { route = Route.SETTINGS }
-                    setup -> SetupScreen(current.provision, bar, ::setUp) { setupLater = true; route = Route.HOME }
+                    setup -> SetupScreen(current.provision, busy, bar, ::setUp) { setupLater = true; route = Route.HOME }
                     else -> PersonalScreen(current.personal, current.canOpenOther, busy, bar, { if (current.canOpenOther) copyToWork(it) else route = Route.SETUP }, { sheetFor = it },
                         { if (current.canOpenOther) openOther() else route = Route.SETUP }) { route = Route.SETTINGS }
                 }
@@ -594,11 +614,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private companion object {
-        const val APK = "application/vnd.android.package-archive"
-        const val SOURCE = "https://github.com/GoreeCloud/spaces"
-        const val RESULT_UNSURE = Activity.RESULT_FIRST_USER
-        const val PROBLEM = "spaces.problem"
-        val WORK_WINDOW = WindowColor.rgb(0x26, 0x31, 0x3F)
+    internal companion object {
+        const val FREEZING = "com.goreecloud.spaces.action.FREEZING"
+        private const val APK = "application/vnd.android.package-archive"
+        private const val SOURCE = "https://github.com/GoreeCloud/spaces"
+        private const val RESULT_UNSURE = Activity.RESULT_FIRST_USER
+        private const val PROBLEM = "spaces.problem"
+        private val WORK_WINDOW = WindowColor.rgb(0x26, 0x31, 0x3F)
     }
 }

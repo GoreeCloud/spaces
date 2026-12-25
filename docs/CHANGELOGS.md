@@ -2,6 +2,18 @@
 
 There are no releases yet. These are development versions.
 
+## 0.1.0-dev.14 (build 14) — December 24, 2026
+
+**Added**
+
+- **A home-screen widget** that shows how many apps of your freeze group are active, and freezes or thaws them in one tap. It has a wide and a small size. App names never show. App icons stay hidden until you allow them, because anyone near your phone can see its home screen.
+
+**Fixed**
+
+- Spaces could say that setup didn't finish although Work was there. Found on a real phone, where Google's own setup app took over and restarted several times. Spaces now checks whether Work exists, waits for Android to finish, and explains the detour before you start.
+- The freeze group could stay active if the screen turned off right after a restart. Spaces now notices that too.
+- Pages no longer scroll behind the clock.
+
 ## 0.1.0-dev.13 (build 13) — December 24, 2026
 
 **Added**

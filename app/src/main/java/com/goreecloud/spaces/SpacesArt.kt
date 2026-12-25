@@ -69,6 +69,7 @@ internal object Glyphs {
     val phone = line("phone", "M7 3.5h10v17H7zM11 17.5h2")
     val account = line("account", "M12 11.5a3.3 3.3 0 1 0 0 -6.6 3.3 3.3 0 0 0 0 6.6zM5.5 19c0.6 -3 3.2 -4.8 6.5 -4.8M17 14v6M14 17h6")
     val swap = line("swap", "M4 8h15M15 4l4 4 -4 4M20 16H5M9 12l-4 4 4 4")
+    val widget = line("widget", "M4 6h16v12H4zM7.5 14.500h5M7.5 9.500h3M16 9v6M13.400 10.500l5.200 3M18.600 10.500l-5.200 3")
     val more = line("more", "M5 7h14M5 12h14M5 17h9")
     val home = line("home", "M5 5h6v6H5zM13 5h6v6h-6zM5 13h6v6H5zM16 13.5v5M13.5 16h5")
     val group = line("group", "M5 7h9M5 12h6M5 17h6M16.5 12v7M13 15.5h7")
