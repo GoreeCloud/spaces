@@ -226,6 +226,16 @@ def pin(user):
         time.sleep(2)
     raise AssertionError("The home screen did not ask: " + repr(texts))
 
+def tap_home(text):
+    """Android's launcher may have put the button on its second page."""
+    adb("shell", "input", "keyevent", "HOME")
+    time.sleep(3)
+    if not shows(text):
+        adb("shell", "input", "swipe", "900", "900", "150", "900", "250")
+        time.sleep(3)
+    save_screen("home-" + text.lower())
+    click_text(text)
+
 def buttons(user):
     open_freezing(user)
     click_text("Add a freeze button")
@@ -247,14 +257,9 @@ def buttons(user):
     click_text("Put on the home screen")
     pin(user)
     thaw_all(user)
-    adb("shell", "input", "keyevent", "HOME")
-    time.sleep(3)
-    save_screen("home-buttons")
-    click_text("Freeze")
+    tap_home("Freeze")
     until(lambda: states(user) == {"chat": True, "mail": True, "notes": False}, "the home-screen button freezes the group")
-    adb("shell", "input", "keyevent", "HOME")
-    time.sleep(2)
-    click_text("Chat")
+    tap_home("Chat")
     wait_text("QA counter")
     assert not frozen(user, CHAT) and frozen(user, MAIL), states(user)
     print("Verified: the home-screen button thaws and opens one app.", flush=True)
