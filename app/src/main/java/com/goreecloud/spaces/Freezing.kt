@@ -81,6 +81,8 @@ class FreezeWatch : DeviceAdminService() {
     override fun onCreate() {
         super.onCreate()
         registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON) })
+        // The screen may have turned off before Android got this far, for example right after a restart.
+        if (!getSystemService(PowerManager::class.java).isInteractive) thread { runCatching { FreezeTimer.dark(applicationContext) } }
     }
     override fun onDestroy() {
         unregisterReceiver(screen)
